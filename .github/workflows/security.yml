@@ -172,7 +172,9 @@ jobs:
       - name: Build local runtime image
         env:
           IMAGE_TARGET: ${{ matrix.target }}
-        run: docker build --target "$IMAGE_TARGET" --tag "gobastion-security:$IMAGE_TARGET" .
+        run: >-
+          docker build --build-arg UPX_MODE=cold --target "$IMAGE_TARGET"
+          --tag "gobastion-security:$IMAGE_TARGET" .
       - name: Generate image SBOM
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -183,8 +185,8 @@ jobs:
           dependency-snapshot: false
           upload-artifact: false
           upload-release-assets: false
-      # UPX-compressed Go binaries do not expose Go buildinfo. Go module
-      # vulnerabilities remain covered by the source SBOM job above.
+      # The Go module scan above also covers the UPX-compressed helpers whose
+      # build metadata is absent from the container SBOM.
       - name: Scan image packages
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
