@@ -1096,12 +1096,13 @@ The same explicit disambiguation rule applies to database aliases when multiple 
    docker build -t gobastion .
    ```
 
-   UPX compression is enabled by default (`UPX_MODE=all`). To build without
-   compression, or to compress only the offline/daemon helpers:
+   The CI builds the published Docker Hub images (`latest` and `full`) with
+   `UPX_MODE=cold`. Local builds default to `UPX_MODE=all`. To reproduce the
+   published compression settings locally or disable Go binary compression:
 
    ```sh
-   docker build --build-arg UPX_MODE=off -t gobastion .
    docker build --build-arg UPX_MODE=cold -t gobastion .
+   docker build --build-arg UPX_MODE=off -t gobastion .
    ```
 
    `cold` compresses only `secret-migrate`, `observability`, and
