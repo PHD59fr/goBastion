@@ -783,7 +783,6 @@ func TestDetectProtocol(t *testing.T) {
 	}
 }
 
-
 // --- BUG-04: opaque transfer detection and output routing ---
 
 func TestTransferProtocol(t *testing.T) {
@@ -835,7 +834,6 @@ func TestProtocolOutputRoutesHumanMessagesAwayFromTransferStdout(t *testing.T) {
 		}
 	}
 }
-
 
 // Suppress SSH_CLIENT env var between tests that don't set it.
 func init() {

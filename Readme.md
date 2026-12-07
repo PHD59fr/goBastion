@@ -355,10 +355,12 @@ local access and seals its recording namespace as root. Drain registered
 sessions and recover pending captures first. Retired names and UIDs must not be
 reused. Failed DB compensation may require local permission reconciliation.
 
-Recordings are not currently encrypted at rest. Restrict access to the recording
-volume and protect its backups at the storage layer. Mandatory recording
-encryption and its key lifecycle are pending implementation; compression is not
-encryption.
+Recordings are not encrypted at rest by default: published captures are gzip
+files, and compression is not encryption. Restrict access to the recording
+volume and protect its backups at the storage layer. Captures made by the
+privileged DB recorder can optionally be encrypted; raw live spools remain
+plaintext. See [Optional encrypted DB capture](docs/operations/OPERATIONS.md#optional-encrypted-db-capture)
+for its configuration and limitations.
 
 The root startup process and each `--sync` pass retry abandoned SSH and DB
 recordings for all users. The existing sync interval controls the retry frequency
@@ -655,7 +657,7 @@ rejected entries are logged, and previously published unsafe lines are removed.
 
 ### 🐚 **Mosh**
 
-Local `mosh-server` execution on the bastion is disabled. The `final-full` Docker build target remains as a compatibility alias and no longer installs Mosh. A stored `mosh.enabled` value cannot re-enable local execution.
+Local `mosh-server` execution on the bastion is disabled. The `final-full` Docker build target remains as a compatibility alias and no longer installs Mosh. There is no Mosh configuration option; a `mosh` section left in a stored configuration is ignored.
 
 ### 📜 **TTY Session Recording**
 
@@ -1518,9 +1520,11 @@ export DB_EXPORT_KEY=$(cat export_key.txt)
 
 `DB_EXPORT_KEY` can be:
 
-* base64 AES key (16/24/32 bytes)
-* raw AES key
-* passphrase (derived using Argon2id)
+* a base64 256-bit key, as generated above, used directly
+* any other string, treated as a passphrase and derived using Argon2id
+
+Exports encrypted directly with a 16/24/32-byte key remain importable with that
+same key.
 
 ---
 

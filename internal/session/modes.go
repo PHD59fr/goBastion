@@ -41,8 +41,18 @@ import (
 	"goBastion/internal/utils/totp"
 )
 
-var connectDB = dbConnector.Connect
+var connectDB = dbConnector.ConnectContext
 var captureCommandOutput = captureOutput
+
+func reportSessionRegistrationError(log *slog.Logger, username, kind string, err error) {
+	if errors.Is(err, errSessionLimitReached) {
+		log.Warn("session_limit_reached", slog.String("user", username), slog.String("kind", kind))
+		fmt.Println("⛔ Session denied: maximum concurrent sessions reached on this instance.")
+		return
+	}
+	log.Warn("session_registration_denied", slog.String("user", username), slog.String("kind", kind), slog.String("reason", err.Error()))
+	fmt.Fprintln(os.Stderr, "⛔ Session denied: authorization or session registry unavailable.")
+}
 
 // Run is the main entry point after DB init: it looks up the current user,
 // runs the pre-connection checks, then dispatches to interactive or non-interactive mode.
@@ -108,8 +118,7 @@ func Run(db *gorm.DB, log *slog.Logger) int {
 		}
 		releaseSession, err := registerActiveSession(db, &currentUser, sessionID, "interactive_shell")
 		if err != nil {
-			log.Warn("session_limit_reached", slog.String("user", currentUser.Username), slog.String("error", err.Error()))
-			fmt.Println("⛔ Session denied: maximum concurrent sessions reached on this instance.")
+			reportSessionRegistrationError(log, currentUser.Username, "interactive_shell", err)
 			return 1
 		}
 		stopRevocation := startSessionActorMonitor(context.Background(), db, currentUser.ID, sessionID, currentUser, log)
@@ -150,8 +159,7 @@ func Run(db *gorm.DB, log *slog.Logger) int {
 			}
 			releaseSession, err := registerActiveSession(db, &currentUser, sessionID, "interactive_shell")
 			if err != nil {
-				log.Warn("session_limit_reached", slog.String("user", currentUser.Username), slog.String("error", err.Error()))
-				fmt.Println("⛔ Session denied: maximum concurrent sessions reached on this instance.")
+				reportSessionRegistrationError(log, currentUser.Username, "interactive_shell", err)
 				return 1
 			}
 			stopRevocation := startSessionActorMonitor(context.Background(), db, currentUser.ID, sessionID, currentUser, log)
@@ -197,8 +205,7 @@ func Run(db *gorm.DB, log *slog.Logger) int {
 			}
 			releaseSession, err := registerActiveSession(db, &currentUser, sessionID, sessionKind)
 			if err != nil {
-				log.Warn("session_limit_reached", slog.String("user", currentUser.Username), slog.String("kind", sessionKind), slog.String("error", err.Error()))
-				fmt.Println("⛔ Session denied: maximum concurrent sessions reached on this instance.")
+				reportSessionRegistrationError(log, currentUser.Username, sessionKind, err)
 				return 1
 			}
 			stopRevocation := startSessionActorMonitor(context.Background(), db, currentUser.ID, sessionID, currentUser, log)
@@ -314,67 +321,10 @@ func runNonInteractiveMode(db *gorm.DB, currentUser *models.User, log *slog.Logg
 	} else if isMoshServerRequest(command, args) {
 		runMoshServer(command, args, log)
 		return errors.New("local mosh-server execution is disabled")
-	} else if dbArgs, ok := parseDBRequest(command, args); ok {
-		if !config.Get().Database.Enabled {
-			fmt.Fprintln(os.Stderr, "⛔ Database access is disabled.")
-			return errors.New("database access is disabled")
-		}
-		if len(dbArgs) < 1 {
-			fmt.Fprintln(os.Stderr, "⛔ Usage: bastion --db|-db [user@]host[:port[:protocol]] [--mysql|--pg|--redis] [--dbname name]")
-			return errors.New("database target is required")
-		}
-		requestedTarget := dbArgs[0]
-		access, details, err := dbConnector.ResolveTargetDetailed(db, *currentUser, requestedTarget, dbArgs[1:]...)
-		dbLog := log.With(
-			slog.String("requested_target", requestedTarget),
-			slog.String("requested_target_user", details.RequestedUser),
-			slog.String("requested_target_host", details.RequestedHost),
-			slog.Int64("requested_target_port", details.RequestedPort),
-			slog.String("requested_target_protocol", details.RequestedProtocol),
-			slog.String("requested_database", details.RequestedDatabase),
-		)
-		dbLog.Info("db_request")
-		if err != nil {
-			dbLog.Warn("db_target_resolve_failed", slog.String("error", err.Error()))
-			fmt.Fprintf(os.Stderr, "⛔ %v\n", err)
-			return err
-		}
-		if details.AliasResolved {
-			dbLog.Info("db_alias_resolved",
-				slog.String("alias", details.AliasName),
-				slog.String("target_host", details.AliasHost),
-				slog.Int64("target_port", details.AliasPort),
-				slog.String("target_protocol", details.AliasProtocol),
-			)
-		}
-		dbLog = dbLog.With(
-			slog.String("target_user", details.EffectiveUser),
-			slog.String("target_host", details.EffectiveHost),
-			slog.Int64("target_port", details.EffectivePort),
-			slog.String("target_protocol", details.EffectiveProtocol),
-			slog.String("target_database", details.EffectiveDatabase),
-			slog.String("access_source", details.AccessSource),
-		)
-		dbLog.Info("db_target_resolved")
-		if access.MFARequired && (!currentUser.TOTPEnabled || currentUser.TOTPSecret == "") {
-			if !cmdssh.CheckJITMFA(db, currentUser, dbLog) {
-				return errors.New("database MFA verification failed")
-			}
-		}
-		dbLog.Info("db_session_start")
-		if err := connectDB(db, *currentUser, access); err != nil {
-			dbLog.Warn("db_session_failed", slog.String("error", err.Error()))
-			fmt.Fprintln(os.Stderr, err)
-			return err
-		}
-		dbLog.Info("db_session_end")
-		return nil
 	} else {
 		if err := cmdssh.Connect(db, *currentUser, *log, command); err != nil {
-			if cmdssh.IsOpaqueTransfer(command) {
+			if !cmdssh.IsReported(err) {
 				fmt.Fprintln(os.Stderr, err)
-			} else {
-				fmt.Println(err)
 			}
 			return err
 		}
@@ -780,8 +730,6 @@ func featureEnabled(feat string, cfg *config.Config) bool {
 		return cfg.TTYPlay.Enabled
 	case "alias_group":
 		return cfg.AliasGroup.Enabled
-	case "mosh":
-		return cfg.Mosh.Enabled && config.MoshAvailable()
 	}
 	return true
 }

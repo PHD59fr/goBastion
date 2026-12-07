@@ -108,9 +108,6 @@ func TestConfigDiffKeysAreCategorized(t *testing.T) {
 	// either a typo or a key that no longer exists.
 	for _, c := range categories {
 		for _, s := range c.sections {
-			if s == "mosh" && !appconfig.MoshAvailable() {
-				continue // mosh.enabled is only emitted when mosh-server is installed
-			}
 			if !emitted[s] {
 				t.Errorf("category %q lists section %q but ConfigDiff() emits no key for it", c.name, s)
 			}

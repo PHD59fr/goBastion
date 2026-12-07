@@ -77,7 +77,7 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 			BlockType: "error",
 			Sections:  []console.SectionContent{{SubTitle: "Not Found", Body: []string{"Access entry not found or does not belong to this group."}}},
 		})
-		return nil
+		return fmt.Errorf("group access not found")
 	}
 
 	console.DisplayBlock(console.ContentBlock{

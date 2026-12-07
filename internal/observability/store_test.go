@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/url"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -18,10 +19,17 @@ import (
 
 func testDatabase(t *testing.T, path string) *gorm.DB {
 	t.Helper()
-	if path == "" {
-		path = ":memory:"
+	dsn := ":memory:"
+	if path != "" {
+		// Match the production SQLite connection settings that govern writer contention.
+		file := url.URL{
+			Scheme:   "file",
+			Path:     filepath.ToSlash(path),
+			RawQuery: "_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(20000)",
+		}
+		dsn = file.String()
 	}
-	database, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	database, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,9 +39,6 @@ func testDatabase(t *testing.T, path string) *gorm.DB {
 	}
 	connection.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = connection.Close() })
-	if err := database.Exec("PRAGMA busy_timeout=1000").Error; err != nil {
-		t.Fatal(err)
-	}
 	if err := database.AutoMigrate(&models.ObservationCounter{}, &models.ActiveSession{}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +75,7 @@ func TestDurableCountersAndActiveSessionsAreScopedToInstance(t *testing.T) {
 	if err != nil || snapshot.Counters[SessionsTotal] != 3 || snapshot.ActiveSessions != 2 {
 		t.Fatalf("incorrect persisted instance snapshot: %+v, %v", snapshot, err)
 	}
-	if len(snapshot.Counters) != 8 || snapshot.Counters[MFAFailuresTotal] != 0 {
+	if len(snapshot.Counters) != len(counterNames) || snapshot.Counters[MFAFailuresTotal] != 0 || snapshot.Counters[RecordingIntegrityFailuresTotal] != 0 {
 		t.Fatal("initial fixed counters are missing")
 	}
 	if err := first.ObserveSyncDuration(context.Background(), 125*time.Millisecond); err != nil {

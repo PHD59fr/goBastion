@@ -102,8 +102,19 @@ func isValidAESKeyLength(n int) bool {
 	return n == 16 || n == 24 || n == 32
 }
 
+// validArgon2Parameters bounds the cost an import accepts. Export applies the
+// same bounds so that it never writes a backup that cannot be restored.
+func validArgon2Parameters(kdf exportKDFEnvelope) bool {
+	return kdf.Time > 0 && kdf.Time <= maxArgon2Time &&
+		kdf.Memory > 0 && kdf.Memory <= maxArgon2Memory &&
+		kdf.Threads > 0 && kdf.Threads <= maxArgon2Threads &&
+		isValidAESKeyLength(int(kdf.KeyLen))
+}
+
 func deriveKeyForExport(secret string) ([]byte, exportKDFEnvelope, error) {
-	if raw, ok := tryDirectAESKey(secret); ok {
+	// Only a base64 256-bit key is used as is. Anything else may be a human
+	// passphrase whose length merely matches an AES key size.
+	if raw, err := base64.StdEncoding.DecodeString(secret); err == nil && len(raw) == 32 {
 		return raw, exportKDFEnvelope{Name: "direct"}, nil
 	}
 
@@ -122,6 +133,9 @@ func deriveKeyForExport(secret string) ([]byte, exportKDFEnvelope, error) {
 		KeyLen:  cfg.Argon2KeyLen,
 	}
 
+	if !validArgon2Parameters(kdf) {
+		return nil, exportKDFEnvelope{}, fmt.Errorf("configured argon2id parameters would not be accepted on import")
+	}
 	key := argon2.IDKey([]byte(secret), salt, kdf.Time, kdf.Memory, kdf.Threads, kdf.KeyLen)
 	return key, kdf, nil
 }
@@ -143,10 +157,7 @@ func deriveKeyForImport(secret string, kdf exportKDFEnvelope) ([]byte, error) {
 		if len(salt) < 16 || len(salt) > 64 {
 			return nil, fmt.Errorf("invalid argon2id salt length")
 		}
-		if kdf.Time == 0 || kdf.Time > maxArgon2Time ||
-			kdf.Memory == 0 || kdf.Memory > maxArgon2Memory ||
-			kdf.Threads == 0 || kdf.Threads > maxArgon2Threads ||
-			!isValidAESKeyLength(int(kdf.KeyLen)) {
+		if !validArgon2Parameters(kdf) {
 			return nil, fmt.Errorf("invalid argon2id parameters in export")
 		}
 		return argon2.IDKey([]byte(secret), salt, kdf.Time, kdf.Memory, kdf.Threads, kdf.KeyLen), nil
@@ -315,9 +326,14 @@ func ImportForSecretMigration(db *gorm.DB, r io.Reader, log *slog.Logger) error 
 
 func importDatabase(db *gorm.DB, r io.Reader, log *slog.Logger, migrateSecrets bool) (importErr error) {
 	// Limit import size to prevent OOM from malicious input.
-	raw, err := io.ReadAll(io.LimitReader(r, config.Get().DBExport.ImportMaxSize))
+	// Read one extra byte to tell an oversized input from a truncated one.
+	maxSize := config.Get().DBExport.ImportMaxSize
+	raw, err := io.ReadAll(io.LimitReader(r, maxSize+1))
 	if err != nil {
 		return fmt.Errorf("read input: %w", err)
+	}
+	if int64(len(raw)) > maxSize {
+		return fmt.Errorf("import input exceeds the %d byte limit", maxSize)
 	}
 
 	raw = []byte(strings.TrimSpace(string(raw)))
@@ -531,7 +547,38 @@ func exportTableRows(db *gorm.DB, sch *schema.Schema, log *slog.Logger) ([]map[s
 	// Quote identifiers so columns that are MySQL/Postgres reserved words
 	// (e.g. ingress_keys.key) do not break the SELECT.
 	quoted := make([]string, 0, len(sch.DBNames))
+	var userColumns map[string]bool
+	if sch.Table == "users" {
+		// Offline secret migration backs up the previous schema before root
+		// startup adds new columns. Inspect the snapshot itself, propagating
+		// metadata errors rather than treating them as an absent column.
+		rows, err := db.Unscoped().Table(sch.Table).Select("*").Limit(0).Rows()
+		if err != nil {
+			return nil, err
+		}
+		columns, err := rows.Columns()
+		closeErr := rows.Close()
+		if err != nil {
+			return nil, err
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		userColumns = make(map[string]bool, len(columns))
+		for _, column := range columns {
+			userColumns[column] = true
+		}
+	}
 	for _, col := range sch.DBNames {
+		if userColumns != nil && !userColumns[col] {
+			if col != "revocation_epoch" {
+				return nil, fmt.Errorf("required users column %s is missing", col)
+			}
+			// Pre-epoch accounts have never recorded an epoch transition.
+			// Supply the migration default without mutating the source schema.
+			quoted = append(quoted, "0 AS "+quoteIdent(col, db.Name()))
+			continue
+		}
 		quoted = append(quoted, quoteIdent(col, db.Name()))
 	}
 	query := db.Unscoped().Table(sch.Table).Select(quoted)

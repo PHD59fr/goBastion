@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,7 +83,6 @@ type Config struct {
 	SFTP        SFTPConfig           `json:"sftp" toml:"sftp"`
 	SCP         SCPConfig            `json:"scp" toml:"scp"`
 	RSync       RSyncConfig          `json:"rsync" toml:"rsync"`
-	Mosh        MoshConfig           `json:"mosh" toml:"mosh"`
 	Realms      RealmsConfig         `json:"realms" toml:"realms"`
 	PIV         PIVConfig            `json:"pivs" toml:"pivs"`
 	GuestAccess GuestAccessConfig    `json:"guest_access" toml:"guest_access"`
@@ -213,10 +211,6 @@ type SCPConfig struct {
 }
 
 type RSyncConfig struct {
-	Enabled bool `json:"enabled" toml:"enabled"`
-}
-
-type MoshConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled"`
 }
 
@@ -358,7 +352,6 @@ var (
 // hardcoded values. This ensures backward compatibility when no config file
 // is provided.
 func defaultConfig() *Config {
-	moshAvailable := MoshAvailable()
 	return &Config{
 		InternalDB: DatabaseConfig{
 			Driver:             "sqlite",
@@ -422,7 +415,6 @@ func defaultConfig() *Config {
 		SFTP:        SFTPConfig{Enabled: true},
 		SCP:         SCPConfig{Enabled: true},
 		RSync:       RSyncConfig{Enabled: true},
-		Mosh:        MoshConfig{Enabled: moshAvailable},
 		Realms:      RealmsConfig{Enabled: true},
 		PIV:         PIVConfig{Enabled: true},
 		GuestAccess: GuestAccessConfig{Enabled: true},
@@ -504,7 +496,7 @@ func Load() *Config {
 		// backend is resolved later from env/db.conf in db.Init() and logged
 		// as db_connect. We do not log db_driver to avoid implying the bastion
 		// is running on SQLite.
-		slog.Info("config_bootstrap_loaded",
+		logLoadDiagnostic("config_bootstrap_loaded",
 			slog.String("instance_id", instanceID),
 		)
 	})
@@ -546,7 +538,7 @@ func LoadFromDB(db *gorm.DB) error {
 	models.SetRestrictedCmdsEnabled(cfg.RestrictedCmds.Enabled)
 	models.SetGroupVisibilityMode(cfg.Security.GroupVisibility.Mode)
 	models.SetEgressKeyVisibilityMode(cfg.Security.EgressKeyVisibility.Mode)
-	slog.Info("config_loaded_from_db", slog.String("instance_id", boot.InstanceID))
+	logLoadDiagnostic("config_loaded_from_db", slog.String("instance_id", boot.InstanceID))
 	return nil
 }
 
@@ -881,9 +873,6 @@ func ConfigDiff() []ConfigEntry {
 	add("sftp", "enabled", fmt.Sprintf("%t", cfg.SFTP.Enabled), fmt.Sprintf("%t", def.SFTP.Enabled))
 	add("scp", "enabled", fmt.Sprintf("%t", cfg.SCP.Enabled), fmt.Sprintf("%t", def.SCP.Enabled))
 	add("rsync", "enabled", fmt.Sprintf("%t", cfg.RSync.Enabled), fmt.Sprintf("%t", def.RSync.Enabled))
-	if MoshAvailable() {
-		add("mosh", "enabled", fmt.Sprintf("%t", cfg.Mosh.Enabled), fmt.Sprintf("%t", def.Mosh.Enabled))
-	}
 	add("realms", "enabled", fmt.Sprintf("%t", cfg.Realms.Enabled), fmt.Sprintf("%t", def.Realms.Enabled))
 	add("pivs", "enabled", fmt.Sprintf("%t", cfg.PIV.Enabled), fmt.Sprintf("%t", def.PIV.Enabled))
 	add("guest_access", "enabled", fmt.Sprintf("%t", cfg.GuestAccess.Enabled), fmt.Sprintf("%t", def.GuestAccess.Enabled))
@@ -957,12 +946,6 @@ func ResetIdleTimer() {
 	}
 }
 
-// MoshAvailable reports whether the runtime image includes mosh-server.
-func MoshAvailable() bool {
-	_, err := exec.LookPath("mosh-server")
-	return err == nil
-}
-
 // ResetForTesting clears the global config and sync.Once so the next call
 // to Load() re-reads. Only for use in tests.
 func ResetForTesting() {
@@ -972,4 +955,13 @@ func ResetForTesting() {
 	models.SetRestrictedCmdsEnabled(true)
 	models.SetGroupVisibilityMode("open")
 	models.SetEgressKeyVisibilityMode("discoverable")
+}
+
+// Successful session bootstrap diagnostics do not require durable audit writes.
+func logLoadDiagnostic(message string, args ...any) {
+	if os.Geteuid() != 0 {
+		slog.Debug(message, args...)
+		return
+	}
+	slog.Info(message, args...)
 }

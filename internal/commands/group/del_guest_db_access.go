@@ -95,7 +95,7 @@ func DelGuestDBAccess(db *gorm.DB, currentUser *models.User, args []string) erro
 			BlockType: "error",
 			Sections:  []console.SectionContent{{SubTitle: "Not Found", Body: []string{"No matching guest DB access grant found."}}},
 		})
-		return nil
+		return fmt.Errorf("guest database access not found")
 	}
 
 	console.DisplayBlock(console.ContentBlock{

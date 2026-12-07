@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -129,7 +130,7 @@ func TestDatabaseConnectionEnforcesPolicies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.SelfDBAccess{}, &models.GroupDBAccess{}, &models.GroupGuestDBAccess{}, &models.DatabaseAlias{}); err != nil {
+			if err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.SelfDBAccess{}, &models.GroupDBAccess{}, &models.GroupGuestDBAccess{}, &models.DatabaseAlias{}, &models.ActiveSession{}); err != nil {
 				t.Fatal(err)
 			}
 			u := models.User{Username: "audit", Role: models.RoleUser, Enabled: true}
@@ -152,16 +153,9 @@ func TestDatabaseConnectionEnforcesPolicies(t *testing.T) {
 			marker := filepath.Join(dir, "launched")
 			oldConnect := connectDB
 			t.Cleanup(func() { connectDB = oldConnect })
-			connectDB = func(_ *gorm.DB, _ models.User, _ models.DBAccessRight) error {
+			connectDB = func(_ context.Context, _ *gorm.DB, _ models.User, _ models.DBAccessRight) error {
 				return os.WriteFile(marker, []byte("launched"), 0600)
 			}
-			script := []byte("#!/bin/sh\nprintf launched > '" + marker + "'\n")
-			for _, name := range []string{"mysql", "mariadb"} {
-				if err = os.WriteFile(filepath.Join(dir, name), script, 0755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 			if tc.validCode {
 				code, err := totp.GenerateCode("JBSWY3DPEHPK3PXP", time.Now())
 				if err != nil {
@@ -179,12 +173,13 @@ func TestDatabaseConnectionEnforcesPolicies(t *testing.T) {
 				os.Stdin = input
 				defer func() { os.Stdin = original; _ = input.Close() }()
 			}
-			dispatchErr := runNonInteractiveMode(db, &u, slog.New(slog.NewTextHandler(io.Discard, nil)), "--db", []string{"reader@audit.invalid:3306:mysql"})
-			if tc.wantLaunch && dispatchErr != nil {
-				t.Fatalf("authorized DB dispatch failed: %v", dispatchErr)
+			var audit bytes.Buffer
+			status := superviseDB(db, slog.New(slog.NewTextHandler(&audit, nil)), u, []string{"reader@audit.invalid:3306:mysql"})
+			if tc.wantLaunch && status != 0 {
+				t.Fatalf("authorized DB session failed: status=%d audit=%s", status, audit.String())
 			}
-			if !tc.wantLaunch && dispatchErr == nil {
-				t.Fatal("denied DB dispatch returned success")
+			if !tc.wantLaunch && (status == 0 || !strings.Contains(audit.String(), "decision=deny")) {
+				t.Fatalf("denied DB session was not refused and audited: status=%d audit=%s", status, audit.String())
 			}
 			_, err = os.Stat(marker)
 			if tc.wantLaunch && err != nil {
@@ -342,5 +337,50 @@ func mustPolicyCreate(t *testing.T, db *gorm.DB, model any) {
 	t.Helper()
 	if err := db.Create(model).Error; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDatabaseRefusalsAreAudited(t *testing.T) {
+	const secret = "typed-password-marker"
+	for _, tc := range []struct {
+		name, want string
+		change     func(*config.Config, *models.User)
+		args       []string
+		status     int
+	}{
+		{"unauthorized target", "msg=access_denied", nil, []string{"reader:" + secret + "@other.invalid"}, 1},
+		{"osh only", "account is limited to -osh commands", func(_ *config.Config, u *models.User) { u.OSHOnly = true }, []string{"other.invalid"}, 1},
+		{"maintenance", "bastion under maintenance", func(c *config.Config, _ *models.User) { c.Maintenance.Enabled = true }, []string{"other.invalid"}, 1},
+		{"bad arguments", "invalid arguments", nil, []string{"other.invalid", "--unknown"}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config.ResetForTesting()
+			_ = config.Load()
+			t.Cleanup(config.ResetForTesting)
+			cfg := config.DefaultConfig()
+			cfg.Database.Enabled = true
+			u := models.User{Username: "audit", Role: models.RoleUser, Enabled: true}
+			if tc.change != nil {
+				tc.change(cfg, &u)
+			}
+			config.SetForTesting(cfg)
+			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = db.AutoMigrate(&models.User{}, &models.Group{}, &models.UserGroup{}, &models.SelfDBAccess{}, &models.GroupDBAccess{}, &models.GroupGuestDBAccess{}, &models.DatabaseAlias{}); err != nil {
+				t.Fatal(err)
+			}
+			mustPolicyCreate(t, db, &u)
+			var audit bytes.Buffer
+			status := superviseDB(db, slog.New(slog.NewTextHandler(&audit, nil)), u, tc.args)
+			got := audit.String()
+			if status != tc.status || !strings.Contains(got, tc.want) || !strings.Contains(got, "decision=deny") || !strings.Contains(got, "target=other.invalid") {
+				t.Fatalf("status=%d audit=%s", status, got)
+			}
+			if strings.Contains(got, secret) {
+				t.Fatalf("audit leaked client credentials: %s", got)
+			}
+		})
 	}
 }

@@ -30,13 +30,15 @@ paths = [
 ]
 
 [[rules.allowlists]]
-description = "Public repeated hexadecimal export fixture in three reviewed tests"
+description = "Public repeated hexadecimal export fixture in reviewed tests"
 condition = "AND"
 regexTarget = "secret"
 regexes = ['''^0123456789abcdef0123456789abcdef$''']
 paths = [
   '''(^|/)internal/db/backend_integration_test\.go$''',
+  '''(^|/)internal/db/export_lifecycle_test\.go$''',
   '''(^|/)internal/db/export_test\.go$''',
+  '''(^|/)internal/db/export_upgrade_test\.go$''',
   '''(^|/)internal/db/secret_import_test\.go$''',
 ]
 

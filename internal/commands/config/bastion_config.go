@@ -58,7 +58,7 @@ type category struct {
 // keys are unreachable: TestConfigDiffKeysAreCategorized enforces it.
 var categories = []category{
 	{"Access & Login", []string{"ssh", "mfa", "totp", "account", "security", "splash"}},
-	{"Connectivity", []string{"proxy", "sftp", "scp", "rsync", "mosh", "realms"}},
+	{"Connectivity", []string{"proxy", "sftp", "scp", "rsync", "realms"}},
 	{"Features", []string{"database", "guest_access", "pivs", "groups", "alias_self", "alias_group", "self_ingress", "egress_key", "known_hosts", "self_mfa", "self_password", "backup_codes", "tty_play", "restricted_grants", "restricted_cmds", "interactive"}},
 	{"Modes", []string{"readonly", "maintenance", "require_mfa", "force_osh_only"}},
 	{"Recording", []string{"ttyrec"}},
@@ -304,8 +304,6 @@ func displaySectionLabel(section string) string {
 		return "[SCP]"
 	case "rsync":
 		return "[rsync]"
-	case "mosh":
-		return "[mosh]"
 	case "realms":
 		return "[trusted realms]"
 	case "database":

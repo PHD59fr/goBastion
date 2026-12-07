@@ -18,6 +18,9 @@ func TestShouldBootstrapInstanceConfig(t *testing.T) {
 		t.Fatal("expected bootstrap config on normal startup")
 	}
 
+	oldUID := getuid
+	t.Cleanup(func() { getuid = oldUID })
+	getuid = func() int { return 0 }
 	os.Args = []string{"goBastion", "--dbImport"}
 	if shouldBootstrapInstanceConfig() {
 		t.Fatal("expected bootstrap config to be skipped for --dbImport")
@@ -140,5 +143,28 @@ func TestBoundedIngressLookup(t *testing.T) {
 	})
 	if err != nil || len(lines) != 1 || lines[0] != "valid-key" {
 		t.Fatalf("successful lookup failed: %v, %v", lines, err)
+	}
+}
+
+func TestClientArgumentsCannotSelectMaintenanceBehavior(t *testing.T) {
+	oldArgs, oldUID := os.Args, getuid
+	t.Cleanup(func() { os.Args, getuid = oldArgs, oldUID })
+	for _, tc := range []struct {
+		name string
+		uid  int
+		args []string
+	}{
+		{"session command", 1000, []string{"goBastion", "--dbImport"}},
+		{"session command with value", 1000, []string{"goBastion", "--dbImport=x@host"}},
+		{"database target", 0, []string{"goBastion", "--dbSession", "--dbImport"}},
+		{"database name", 0, []string{"goBastion", "--dbSession", "host", "--dbname", "--dbExport"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			os.Args = tc.args
+			getuid = func() int { return tc.uid }
+			if hasArg("--dbImport") || hasArg("--dbExport") || !shouldBootstrapInstanceConfig() {
+				t.Fatal("client argument selected maintenance behavior")
+			}
+		})
 	}
 }

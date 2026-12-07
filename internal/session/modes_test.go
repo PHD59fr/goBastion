@@ -150,11 +150,6 @@ func TestLocalMoshNeverExecutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	cfg := config.DefaultConfig()
-	cfg.Mosh.Enabled = true
-	_ = config.Load()
-	config.SetForTesting(cfg)
-	defer config.ResetForTesting()
 	for _, command := range []string{"mosh-server", "mosh-server new -s -l LANG=en_US.UTF-8"} {
 		runMoshServer(command, []string{"--", "/bin/sh"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	}
