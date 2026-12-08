@@ -10,6 +10,11 @@ SSHD_PID=""
 AWK_PID=""
 OBS_PID=""
 AUDIT_PID=""
+NOTIFY_PID=""
+ALERT_FEED=""
+ALERT_SYNC_FEED=""
+LOG_PID=""
+LOG_PIPE="/run/gobastion/log.pipe"
 SSHD_LOG_PIPE="/run/gobastion/sshd.log"
 
 drain_sessions() {
@@ -36,7 +41,7 @@ drain_sessions() {
 		[ "$active" -eq 0 ] && return 0
 		sleep 1
 	done
-	printf '{"version":"1.1","host":"%s","timestamp":%s,"level":4,"short_message":"drain timeout reached; stopping with active sessions","_mode":"system","_event":"shutdown_drain_timeout","_timeout_seconds":%s}\n' \
+	printf '{"version":"1.1","host":"%s","timestamp":%s,"level":4,"short_message":"drain timeout reached; stopping with active sessions","_mode":"system","_event":"shutdown_drain_timeout","event_type":"shutdown_drain_timeout","_timeout_seconds":%s}\n' \
 		"${HOSTNAME:-goBastion}" "$(date +%s)" "$timeout"
 }
 
@@ -44,17 +49,18 @@ cleanup() {
 	status=${1:-0}
 	trap - TERM INT EXIT
 	rm -f /run/gobastion/sync.healthy
-	printf '{"version":"1.1","host":"%s","timestamp":%s,"level":6,"short_message":"shutting down","_mode":"system","_event":"shutdown"}\n' \
+	printf '{"version":"1.1","host":"%s","timestamp":%s,"level":6,"short_message":"shutting down","_mode":"system","_event":"shutdown","event_type":"shutdown"}\n' \
 		"${HOSTNAME:-goBastion}" "$(date +%s)"
 	if [ -n "$SSHD_PID" ]; then
 		kill -TERM "$SSHD_PID" 2>/dev/null || true
-		printf '{"version":"1.1","host":"%s","timestamp":%s,"level":6,"short_message":"draining active sessions before shutdown","_mode":"system","_event":"shutdown_drain_start"}\n' \
+		printf '{"version":"1.1","host":"%s","timestamp":%s,"level":6,"short_message":"draining active sessions before shutdown","_mode":"system","_event":"shutdown_drain_start","event_type":"shutdown_drain_start"}\n' \
 			"${HOSTNAME:-goBastion}" "$(date +%s)"
 		drain_sessions
 	fi
 	[ -z "$SYNC_PID" ] || kill "$SYNC_PID" 2>/dev/null || true
 	[ -z "$OBS_PID" ] || kill -TERM "$OBS_PID" 2>/dev/null || true
 	[ -z "$AUDIT_PID" ] || kill -TERM "$AUDIT_PID" 2>/dev/null || true
+	[ -z "$NOTIFY_PID" ] || kill -TERM "$NOTIFY_PID" 2>/dev/null || true
 	[ -z "$TAIL_PID" ] || kill "$TAIL_PID" 2>/dev/null || true
 	[ -z "$AWK_PID" ] || kill "$AWK_PID" 2>/dev/null || true
 	[ -z "$SSHD_PID" ] || wait "$SSHD_PID" 2>/dev/null || true
@@ -64,6 +70,18 @@ cleanup() {
 	[ -z "$TAIL_PID" ] || wait "$TAIL_PID" 2>/dev/null || true
 	[ -z "$AWK_PID" ] || wait "$AWK_PID" 2>/dev/null || true
 	rm -f "$SSHD_LOG_PIPE"
+	if [ -n "$LOG_PID" ]; then
+		# Close our end and give the formatter a bounded time to flush. A
+		# leftover child may still hold the pipe, so do not wait for EOF.
+		exec 1>&3 2>&4
+		flush=0
+		while kill -0 "$LOG_PID" 2>/dev/null && [ "$flush" -lt 10 ]; do
+			flush=$((flush + 1))
+			sleep 0.1
+		done
+		kill "$LOG_PID" 2>/dev/null || true
+		rm -f "$LOG_PIPE"
+	fi
 	exit "$status"
 }
 trap 'cleanup 143' TERM
@@ -75,6 +93,18 @@ trap 'cleanup $?' EXIT
 # them in the application's environment, then drops to the connected user.
 mkdir -p /run/gobastion
 chmod 700 /run/gobastion
+# LOG_FORMAT=human renders the container output only. /goBastion.log and the
+# default output stay structured JSON for collectors.
+case "${LOG_FORMAT:-json}" in
+  human|plain)
+    rm -f "$LOG_PIPE"
+    mkfifo -m 0600 "$LOG_PIPE"
+    exec 3>&1 4>&2
+    jq -Rr --unbuffered -f /usr/local/share/gobastion/log-human.jq < "$LOG_PIPE" >&3 &
+    LOG_PID=$!
+    exec > "$LOG_PIPE" 2>&1
+    ;;
+esac
 # Resolve Docker/Kubernetes secret mounts as root before the session wrappers
 # drop privileges. Never source this file as shell code.
 if [ "${EGRESS_ENC_KEY_FILE+x}" = x ]; then
@@ -145,8 +175,14 @@ periodic_sync() {
 		else
 			sync_status=$?
 			rm -f "$SYNC_HEALTH_FILE" || return 1
-			printf '{"version":"1.1","host":"%s","timestamp":%s,"level":3,"short_message":"periodic synchronization failed; retrying","_mode":"system","_event":"sync_failed","_exit_code":%s,"_retry_seconds":%s}\n' \
-				"${HOSTNAME:-goBastion}" "$(date +%s)" "$sync_status" "$SYNC_RETRY" >&2
+			sync_record=$(printf '{"version":"1.1","host":"%s","timestamp":%s,"level":3,"short_message":"periodic synchronization failed; retrying","_mode":"system","_event":"sync_failed","event_type":"sync_failed","_exit_code":%s,"_retry_seconds":%s}' \
+				"${HOSTNAME:-goBastion}" "$(date +%s)" "$sync_status" "$SYNC_RETRY")
+			printf '%s\n' "$sync_record" >&2
+			if [ -n "${ALERT_SYNC_FEED:-}" ]; then
+				# Replaced rather than appended: constant size, and the follower
+				# reopens a new file.
+				{ printf '%s\n' "$sync_record" > "$ALERT_SYNC_FEED.tmp" && mv "$ALERT_SYNC_FEED.tmp" "$ALERT_SYNC_FEED"; } || true
+			fi
 			sync_delay=$SYNC_RETRY
 		fi
 	done
@@ -198,6 +234,18 @@ while [ ! -S /run/gobastion-audit/audit.sock ]; do
 	sleep 0.1
 done
 
+# ── Alerts ───────────────────────────────────────────────────────────────────
+# Optional and not required to serve SSH: a failure is reported, not fatal.
+if [ -n "${DISCORD_WEBHOOK_URL:-}${DISCORD_WEBHOOK_URL_FILE:-}${ALERT_WEBHOOK_URL:-}${ALERT_WEBHOOK_URL_FILE:-}" ]; then
+	ALERT_FEED=/run/gobastion/alert.sshd
+	ALERT_SYNC_FEED=/run/gobastion/alert.sync
+	: > "$ALERT_FEED"
+	: > "$ALERT_SYNC_FEED"
+	export ALERT_FEED ALERT_SYNC_FEED
+	/app/notifier &
+	NOTIFY_PID=$!
+fi
+
 # ── First install ────────────────────────────────────────────────────────────
 # Auto startup: syncs DB state to OS if present.
 # Exits 3 if no admin exists (no TTY) — waits until one is created via --firstInstall.
@@ -208,11 +256,11 @@ while true; do
 	set -e
 	[ "$startup_status" -ne 0 ] || break
 	if [ "$startup_status" -ne 3 ]; then
-		printf '{"version":"1.1","host":"%s","timestamp":%s,"level":3,"short_message":"startup failed","_mode":"system","_event":"startup_failed","_exit_code":%s}\n' \
+		printf '{"version":"1.1","host":"%s","timestamp":%s,"level":3,"short_message":"startup failed","_mode":"system","_event":"startup_failed","event_type":"startup_failed","_exit_code":%s}\n' \
 		  "${HOSTNAME:-goBastion}" "$(date +%s)" "$startup_status"
 		exit "$startup_status"
 	fi
-    printf '{"version":"1.1","host":"%s","timestamp":%s,"level":4,"short_message":"Waiting for first admin. Run: docker exec -it %s /app/goBastion --firstInstall","_mode":"system","_event":"first_install_required"}\n' \
+    printf '{"version":"1.1","host":"%s","timestamp":%s,"level":4,"short_message":"Waiting for first admin. Run: docker exec -it %s /app/goBastion --firstInstall","_mode":"system","_event":"first_install_required","event_type":"first_install_required"}\n' \
       "${HOSTNAME:-goBastion}" "$(date +%s)" "${HOSTNAME:-goBastion}"
     sleep 5
 done
@@ -240,20 +288,21 @@ periodic_sync /app/goBastion &
 SYNC_PID=$!
 
 # ── sshd ─────────────────────────────────────────────────────────────────────
-printf '{"version":"1.1","host":"%s","timestamp":%s,"level":6,"short_message":"starting sshd","_mode":"system","_event":"sshd_start"}\n' \
+printf '{"version":"1.1","host":"%s","timestamp":%s,"level":6,"short_message":"starting sshd","_mode":"system","_event":"sshd_start","event_type":"sshd_start"}\n' \
   "${HOSTNAME:-goBastion}" "$(date +%s)"
 
 # -e sends sshd logs to stderr instead of syslog. A FIFO lets PID 1 track
 # sshd and the formatter independently, preserving sshd's real exit status.
 rm -f "$SSHD_LOG_PIPE"
 mkfifo -m 0600 "$SSHD_LOG_PIPE"
-awk '
-function esc(s,    t){ t=s; gsub(/\\/,"\\\\",t); gsub(/"/,"\\\"",t); gsub(/\r/,"",t); return t }
+awk -v FEED="$ALERT_FEED" '
+function esc(s,    t){ t=s; gsub(/\\/,"\\\\",t); gsub(/"/,"\\\"",t); gsub(/\r/,"",t); gsub(/[\001-\037]/,"?",t); return t }
 
 function emit(msg, host, lvl, ev, from, port, user, to, fp,    now, out, ts, Y,M,D,h,m,s,d,z,era,doe,yoe,doy,mp,t){
   now = systime()
   if (now == _last_ts) { _seq++ } else { _last_ts = now; _seq = 0 }
-  ts = now + _seq/10000
+  # Format explicitly: awk would print a fractional epoch as 1.79674e+09.
+  ts = sprintf("%.4f", now + _seq/10000)
   # Compute ISO 8601 time from unix timestamp (no strftime in busybox awk)
   s = now % 60; t = int(now / 60)
   m = t % 60;   t = int(t / 60)
@@ -277,14 +326,24 @@ function emit(msg, host, lvl, ev, from, port, user, to, fp,    now, out, ts, Y,M
   out = out sprintf(",\"time\":\"%04d-%02d-%02dT%02d:%02d:%02dZ\"", Y, M, D, h, m, s)
   out = out ",\"_mode\":\"ssh\""
   if (ev  != "") out = out ",\"_event\":\"" esc(ev) "\""
+  # event_type matches application records, so one field filters every source.
+  out = out ",\"event_type\":\"" (ev != "" ? "sshd_" ev : "sshd_message") "\""
   if (from!= "") out = out ",\"_from\":\"" esc(from) "\""
   if (to  != "") out = out ",\"_to\":\"" esc(to) "\""
   if (port!= "") out = out ",\"_port\":" port
   if (user!= "") out = out ",\"_user\":\"" esc(user) "\""
   if (fp  != "") out = out ",\"_fingerprint\":\"" esc(fp) "\""
+  if (ambiguous) out = out ",\"_ambiguous_source\":true"
   out = out "}"
   print out
   fflush()
+  # Alerts read authentication outcomes from a small root-only file, kept
+  # bounded so that connection floods cannot fill the disk.
+  if (FEED != "" && (ev == "auth_failed" || ev == "invalid_user" || ev == "auth_success")) {
+    if (++fed > 1000) { close(FEED); fed = 1; print out > FEED }
+    else print out >> FEED
+    fflush(FEED)
+  }
 }
 
 function extract_fp(s,    tmp){
@@ -304,13 +363,15 @@ BEGIN {
   host = (ENVIRON["HOSTNAME"] != "" ? ENVIRON["HOSTNAME"] : "goBastion")
 }
 
-function split_msgs(chunk, arr,    ns) {
-  # Insert newline before known sshd message starters when mid-line.
-  while (match(chunk, /[^ \t\r\n][ \t]+(Connection from |Starting session:|User child is on pid |Accepted publickey for |Postponed publickey for |Failed password for |Failed publickey for |Invalid user |Connection closed by |Received disconnect from |Disconnected from |Timeout before authentication for connection from |srclimit_penalise: )/)) {
-    chunk = substr(chunk, 1, RSTART-1) "\n" substr(chunk, RSTART+1)
+# User names are free text chosen by the client and can imitate the address part
+# of a line. Trust "<ip> port <n>" only when the line holds exactly one.
+function peer(f, n,    i, found, at) {
+  found = 0
+  for (i = 2; i < n; i++) {
+    if (f[i] == "port" && f[i+1] ~ /^[0-9]+(:|$)/ && f[i-1] ~ /^[0-9a-fA-F.:]+(%[A-Za-z0-9_.-]+)?$/) { found++; at = i }
   }
-  ns = split(chunk, arr, "\n")
-  return ns
+  if (found > 1) ambiguous = 1
+  return found == 1 ? at : 0
 }
 
 function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
@@ -319,15 +380,17 @@ function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
   raw = $0
   gsub(/\r$/, "", raw)
 
-  # Split multi-message sshd chunks into separate lines.
-  n_chunks = split_msgs(raw, chunks)
-  for (ci = 1; ci <= n_chunks; ci++) {
-    msg = trim(chunks[ci])
-    if (msg == "") continue
+    # One input line is one record: splitting on message text would let a client
+    # forge records through its user name.
+    msg = trim(raw)
+    if (msg == "") next
+
+    # Routine VERBOSE chatter: each is followed by an auth_success or failure line.
+    if (msg ~ /^(Accepted key |Postponed publickey for )/ || msg ~ /^User child is on pid [0-9]+$/) next
 
     # defaults
     lvl=6; ev=""
-    from=""; port=""; user=""; to=""; fp=""
+    from=""; port=""; user=""; to=""; fp=""; ambiguous=0
 
     # tokenize (space-separated, POSIX-compatible)
     n = split(msg, f, /[[:space:]]+/)
@@ -349,15 +412,7 @@ function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
       }
     }
 
-    # --- Auth attempts / success ---
-    # "Postponed publickey for <user> from <ip> port <p> ..."
-    # f[1]=Postponed f[2]=publickey f[3]=for f[4]=USER f[5]=from f[6]=IP f[7]=port f[8]=PORT
-    else if (msg ~ /^Postponed publickey for /) {
-      if (n >= 8) {
-        user=f[4]; from=f[6]; port=port_clean(f[8])
-        ev="auth_attempt"
-      }
-    }
+    # --- Auth success ---
     # "Accepted publickey for <user> from <ip> port <p> ..."
     else if (msg ~ /^Accepted publickey for /) {
       if (n >= 8) {
@@ -365,10 +420,6 @@ function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         ev="auth_success"
         fp=extract_fp(msg)
       }
-    }
-    else if (msg ~ /^Accepted key /) {
-      fp=extract_fp(msg)
-      ev="key_seen"
     }
 
     # --- Session start ---
@@ -390,10 +441,8 @@ function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
       } else {
         user = f[4]
       }
-      for (i=1; i<=n; i++) {
-        if (f[i] == "from" && i+1 <= n) from = f[i+1]
-        if (f[i] == "port" && i+1 <= n) { port = port_clean(f[i+1]); break }
-      }
+      at = peer(f, n)
+      if (at) { from = f[at-1]; port = port_clean(f[at+1]) } else user = ""
       ev="auth_failed"
       lvl=4
       fp=extract_fp(msg)
@@ -401,30 +450,28 @@ function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     # "Invalid user <user> from <ip> port <p>"
     else if (msg ~ /^Invalid user /) {
       user=f[3]
-      for (i=1; i<=n; i++) {
-        if (f[i] == "from" && i+1 <= n) from = f[i+1]
-        if (f[i] == "port" && i+1 <= n) { port = port_clean(f[i+1]); break }
-      }
+      at = peer(f, n)
+      if (at) { from = f[at-1]; port = port_clean(f[at+1]) } else user = ""
       ev="invalid_user"
       lvl=4
     }
     # "Connection closed by invalid user <user> <ip> port <p> [preauth]"
     # f[1]=Connection f[2]=closed f[3]=by f[4]=invalid f[5]=user f[6]=USER f[7]=IP f[8]=port f[9]=PORT
     else if (msg ~ /^Connection closed by invalid user /) {
-      if (n >= 8) {
-        user=f[6]; from=f[7]; port=port_clean(f[9])
-        ev="closed"
-        lvl=4
-      }
+      user=f[6]
+      at = peer(f, n)
+      if (at) { from = f[at-1]; port = port_clean(f[at+1]) } else user = ""
+      ev="closed"
+      lvl=4
     }
     # "Connection closed by authenticating user <user> <ip> port <p> [preauth]"
     # f[1]=Connection f[2]=closed f[3]=by f[4]=authenticating f[5]=user f[6]=USER f[7]=IP f[8]=port f[9]=PORT
     else if (msg ~ /^Connection closed by authenticating user /) {
-      if (n >= 8) {
-        user=f[6]; from=f[7]; port=port_clean(f[9])
-        ev="closed"
-        lvl=4
-      }
+      user=f[6]
+      at = peer(f, n)
+      if (at) { from = f[at-1]; port = port_clean(f[at+1]) } else user = ""
+      ev="closed"
+      lvl=4
     }
     # "Connection closed by <ip> port <p> [preauth]"
     else if (msg ~ /^Connection closed by /) {
@@ -473,27 +520,33 @@ function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     # Emitted when auth fails before a session is established (no Received disconnect pair).
     # f[1]=Disconnected f[2]=from f[3]=authenticating f[4]=user f[5]=USER f[6]=IP f[7]=port f[8]=PORT
     else if (msg ~ /^Disconnected from authenticating user /) {
-      if (n >= 8) {
-        user=f[5]; from=f[6]; port=port_clean(f[8])
-        ev="disconnect"
-        lvl=4
-      }
+      user=f[5]
+      at = peer(f, n)
+      if (at) { from = f[at-1]; port = port_clean(f[at+1]) } else user = ""
+      ev="disconnect"
+      lvl=4
     }
     # "Disconnected from user <user> <ip> port <p>" — always paired with Received disconnect; skip.
     # "Disconnected from invalid user <user> <ip> port <p>" — same; skip.
     else if (msg ~ /^Disconnected from (user |invalid user )/) {
-      continue
+      next
     }
 
     emit(msg, host, lvl, ev, from, port, user, to, fp)
-  }
 }
 ' < "$SSHD_LOG_PIPE" &
 AWK_PID=$!
 
 /usr/sbin/sshd -D -e > "$SSHD_LOG_PIPE" 2>&1 &
 SSHD_PID=$!
+notify_restarts=0
 while kill -0 "$SSHD_PID" 2>/dev/null; do
+	if [ -n "$LOG_PID" ] && ! kill -0 "$LOG_PID" 2>/dev/null; then
+		exec 1>&3 2>&4
+		LOG_PID=""
+		echo '{"event_type":"log_formatter_failed","decision":"error"}' >&2
+		cleanup 1
+	fi
 	if ! kill -0 "$AUDIT_PID" 2>/dev/null; then
 		echo '{"event_type":"audit_collector_failed","decision":"error"}' >&2
 		cleanup 1
@@ -501,6 +554,18 @@ while kill -0 "$SSHD_PID" 2>/dev/null; do
 	if ! kill -0 "$SYNC_PID" 2>/dev/null; then
 		echo '{"event_type":"periodic_sync_worker_failed","decision":"error"}' >&2
 		cleanup 1
+	fi
+	# Alerting is optional: restart it a few times, never stop serving SSH.
+	if [ -n "$NOTIFY_PID" ] && ! kill -0 "$NOTIFY_PID" 2>/dev/null; then
+		wait "$NOTIFY_PID" 2>/dev/null || true
+		NOTIFY_PID=""
+		if [ "$notify_restarts" -lt 5 ]; then
+			notify_restarts=$((notify_restarts + 1))
+			/app/notifier &
+			NOTIFY_PID=$!
+		else
+			echo '{"event_type":"alerting_stopped","decision":"error"}' >&2
+		fi
 	fi
   if [ -n "$OBS_PID" ] && ! kill -0 "$OBS_PID" 2>/dev/null; then
     echo '{"event_type":"observability_daemon_failed","decision":"error"}' >&2

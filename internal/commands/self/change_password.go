@@ -70,7 +70,7 @@ func ChangePassword(db *gorm.DB, user *models.User, log *slog.Logger, args []str
 	log.Info("password_mfa_changed", slog.String("user", user.Username))
 	console.DisplayBlock(console.ContentBlock{
 		Title: "Change Password MFA", BlockType: "success",
-		Sections: []console.SectionContent{{SubTitle: "Success", Body: []string{"Password updated."}}},
+		Sections: []console.SectionContent{{SubTitle: "Success", Body: []string{"Password updated.", "This session will now close; reconnect to continue."}}},
 	})
 	return nil
 }

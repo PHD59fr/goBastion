@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils"
 	"goBastion/internal/utils/console"
@@ -35,7 +36,7 @@ func AddDBAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || groupName == "" || host == "" || username == "" || protocol == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || groupName == "" || host == "" || username == "" || protocol == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Add Group DB Access",
 			BlockType: "error",
@@ -61,6 +62,11 @@ func AddDBAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 		})
 		return fmt.Errorf("invalid protocol: %s", protocol)
 	}
+	if protocol != "redis" && !validation.IsValidDatabaseName(database) {
+		console.ErrorBlock("Add Group Database Access", "Invalid Database", "A database name cannot start with '-' or contain '=', '://' or control characters.")
+		return fmt.Errorf("invalid database name")
+	}
+
 	if protocol == "redis" {
 		normalized, err := validation.NormalizeRedisDatabase(database)
 		if err != nil {

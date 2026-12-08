@@ -534,6 +534,33 @@ func ensureImportTargetsAreEmpty(db *gorm.DB) error {
 	return nil
 }
 
+// addedColumnDefaults lists the columns added by upgrades, with the value an
+// existing row receives. Every new column of a released table belongs here.
+var addedColumnDefaults = map[string]string{
+	"users.revocation_epoch":            "0",
+	"active_sessions.process_identity":  "''",
+	"active_sessions.kill_requested_by": "''",
+}
+
+func tableColumns(db *gorm.DB, table string) (map[string]bool, error) {
+	rows, err := db.Unscoped().Table(table).Select("*").Limit(0).Rows()
+	if err != nil {
+		return nil, err
+	}
+	columns, err := rows.Columns()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		present[column] = true
+	}
+	return present, nil
+}
+
 func exportTableRows(db *gorm.DB, sch *schema.Schema, log *slog.Logger) ([]map[string]encodedCell, error) {
 	if log != nil {
 		log.Info("db_export",
@@ -547,39 +574,25 @@ func exportTableRows(db *gorm.DB, sch *schema.Schema, log *slog.Logger) ([]map[s
 	// Quote identifiers so columns that are MySQL/Postgres reserved words
 	// (e.g. ingress_keys.key) do not break the SELECT.
 	quoted := make([]string, 0, len(sch.DBNames))
-	var userColumns map[string]bool
-	if sch.Table == "users" {
-		// Offline secret migration backs up the previous schema before root
-		// startup adds new columns. Inspect the snapshot itself, propagating
-		// metadata errors rather than treating them as an absent column.
-		rows, err := db.Unscoped().Table(sch.Table).Select("*").Limit(0).Rows()
-		if err != nil {
-			return nil, err
-		}
-		columns, err := rows.Columns()
-		closeErr := rows.Close()
-		if err != nil {
-			return nil, err
-		}
-		if closeErr != nil {
-			return nil, closeErr
-		}
-		userColumns = make(map[string]bool, len(columns))
-		for _, column := range columns {
-			userColumns[column] = true
-		}
+	// Offline secret migration backs up the previous schema before root startup
+	// adds new columns. Inspect the snapshot itself, propagating metadata errors
+	// rather than treating them as an absent column. (SQLite would otherwise
+	// export a missing quoted column as its own name.)
+	present, err := tableColumns(db, sch.Table)
+	if err != nil {
+		return nil, err
 	}
 	for _, col := range sch.DBNames {
-		if userColumns != nil && !userColumns[col] {
-			if col != "revocation_epoch" {
-				return nil, fmt.Errorf("required users column %s is missing", col)
-			}
-			// Pre-epoch accounts have never recorded an epoch transition.
-			// Supply the migration default without mutating the source schema.
-			quoted = append(quoted, "0 AS "+quoteIdent(col, db.Name()))
+		if present[col] {
+			quoted = append(quoted, quoteIdent(col, db.Name()))
 			continue
 		}
-		quoted = append(quoted, quoteIdent(col, db.Name()))
+		value, additive := addedColumnDefaults[sch.Table+"."+col]
+		if !additive {
+			return nil, fmt.Errorf("required %s column %s is missing", sch.Table, col)
+		}
+		// Supply the migration default without mutating the source schema.
+		quoted = append(quoted, value+" AS "+quoteIdent(col, db.Name()))
 	}
 	query := db.Unscoped().Table(sch.Table).Select(quoted)
 	for _, pk := range sch.PrimaryFields {

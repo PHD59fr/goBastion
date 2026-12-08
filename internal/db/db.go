@@ -90,10 +90,7 @@ func Init(log *slog.Logger, runMigrate bool) (*gorm.DB, error) {
 	// Routine connection timings must not add durable audit round trips to SSH login.
 	var diagnostic func(string, ...any)
 	if log != nil {
-		diagnostic = log.Info
-		if os.Geteuid() != 0 {
-			diagnostic = log.Debug
-		}
+		diagnostic = log.Debug
 	}
 	t0 := time.Now()
 	cfg := config.Get()
@@ -177,7 +174,7 @@ func Init(log *slog.Logger, runMigrate bool) (*gorm.DB, error) {
 			log.Info("db_migrate", slog.String("driver", driver), slog.Duration("took", time.Since(tMig)))
 		}
 	} else if log != nil {
-		diagnostic("db_migrate_skip", slog.String("reason", "non-root session"))
+		diagnostic("db_migrate_skip", slog.String("reason", "migration not requested"))
 	}
 
 	tCfg := time.Now()

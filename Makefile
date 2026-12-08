@@ -33,9 +33,13 @@ tidy:
 	go mod tidy
 	go mod verify
 
-## docker: build the Docker image (UPX_MODE=all by default; off|cold|all)
+## docker: build the Docker image (UPX_MODE=all by default; off|cold|all|light)
 docker:
 	docker build --build-arg VERSION=$(VERSION) --build-arg UPX_MODE=$(UPX_MODE) -t $(DOCKER_TAG) .
+
+## docker-light: build the smallest image (UPX LZMA, slower startup)
+docker-light:
+	docker build --build-arg VERSION=$(VERSION) --build-arg UPX_MODE=light -t $(DOCKER_TAG)-light .
 
 ## clean: remove build artefacts
 clean:

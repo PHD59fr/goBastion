@@ -65,39 +65,29 @@ func TestUntrustedErrorMessagesAreNotExported(t *testing.T) {
 }
 
 func TestConcurrentDerivedLoggersShareOutputLock(t *testing.T) {
-	for _, format := range []string{"json", "plain"} {
-		t.Run(format, func(t *testing.T) {
-			var output bytes.Buffer
-			var handler slog.Handler = newJSONHandler(&output)
-			if format == "plain" {
-				handler = newPlainTextHandler(&output)
-			}
-			root := slog.New(handler)
-			var writers sync.WaitGroup
-			for i := 0; i < 12; i++ {
-				log := root.With("worker", i)
-				writers.Go(func() {
-					for j := 0; j < 30; j++ {
-						log.Info("concurrent_event")
-					}
-				})
-			}
-			writers.Wait()
-			if strings.Count(output.String(), "\n") != 360 {
-				t.Fatal("concurrent log records were lost or interleaved")
-			}
-			if format == "json" {
-				seen := map[string]bool{}
-				for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
-					value := decodeJSON(t, line)
-					id := value["event_id"].(string)
-					if id == "" || seen[id] {
-						t.Fatal("event id was reused")
-					}
-					seen[id] = true
-				}
+	var output bytes.Buffer
+	root := slog.New(newJSONHandler(&output))
+	var writers sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		log := root.With("worker", i)
+		writers.Go(func() {
+			for j := 0; j < 30; j++ {
+				log.Info("concurrent_event")
 			}
 		})
+	}
+	writers.Wait()
+	if strings.Count(output.String(), "\n") != 360 {
+		t.Fatal("concurrent log records were lost or interleaved")
+	}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
+		value := decodeJSON(t, line)
+		id := value["event_id"].(string)
+		if id == "" || seen[id] {
+			t.Fatal("event id was reused")
+		}
+		seen[id] = true
 	}
 }
 
@@ -126,7 +116,7 @@ func TestCountersObservedOnceAndFailuresDoNotDropAudit(t *testing.T) {
 	SetEventObserver(observer)
 	t.Cleanup(func() { SetEventObserver(nil) })
 	var first, second bytes.Buffer
-	log := slog.New(&multiHandler{handlers: []slog.Handler{newJSONHandler(&first), newPlainTextHandler(&second)}}).With("reason", "access_denied")
+	log := slog.New(&multiHandler{handlers: []slog.Handler{newJSONHandler(&first), newJSONHandler(&second)}}).With("reason", "access_denied")
 	log.Warn("ssh_connect")
 	if observer.metric != "gobastion_access_denied_total" || observer.count != 1 {
 		t.Fatal("counter fanout duplicated or omitted observation")

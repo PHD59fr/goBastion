@@ -90,6 +90,27 @@ func TestExportUpgradeRevocationEpoch(t *testing.T) {
 	}
 }
 
+func TestExportUpgradeSessionColumns(t *testing.T) {
+	t.Setenv("DB_EXPORT_KEY", exportUpgradeKey)
+	source := openExportUpgradeDB(t)
+	row := models.ActiveSession{InstanceID: "a", Username: "u", PID: 1, Kind: "shell"}
+	if err := source.Create(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Exec("ALTER TABLE active_sessions DROP COLUMN kill_requested_by").Error; err != nil {
+		t.Fatal(err)
+	}
+	var backup bytes.Buffer
+	if err := Export(source, &backup, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range decodeLifecycleExport(t, backup.Bytes()).Tables {
+		if table.Name == "active_sessions" && (len(table.Rows) != 1 || table.Rows[0]["kill_requested_by"].Value != "") {
+			t.Fatalf("previous schema exported as %v", table.Rows)
+		}
+	}
+}
+
 func TestExportUpgradeRejectsOtherMissingUserColumn(t *testing.T) {
 	t.Setenv("DB_EXPORT_KEY", exportUpgradeKey)
 	source := openExportUpgradeDB(t)
@@ -141,7 +162,7 @@ func TestBackendExportUpgradeRevocationEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := source.AutoMigrate(&models.User{}); err != nil {
+		if err := source.AutoMigrate(&models.User{}, &models.ActiveSession{}); err != nil {
 			t.Errorf("restore disposable users schema: %v", err)
 		}
 		if err := source.Exec("DELETE FROM users WHERE id = ?", user.ID).Error; err != nil {
@@ -151,6 +172,9 @@ func TestBackendExportUpgradeRevocationEpoch(t *testing.T) {
 	for _, legacy := range []bool{false, true} {
 		if legacy {
 			if err := source.Exec("ALTER TABLE users DROP COLUMN revocation_epoch").Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := source.Exec("ALTER TABLE active_sessions DROP COLUMN kill_requested_by").Error; err != nil {
 				t.Fatal(err)
 			}
 			// Model an offline binary starting on the old schema. Retire the

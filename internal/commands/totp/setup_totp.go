@@ -90,7 +90,7 @@ func SetupTOTP(db *gorm.DB, user *models.User, log *slog.Logger) error {
 		Title:     "Setup TOTP",
 		BlockType: "success",
 		Sections: []console.SectionContent{
-			{SubTitle: "Success", Body: []string{"TOTP is now enabled on your account."}},
+			{SubTitle: "Success", Body: []string{"TOTP is now enabled on your account.", "This session will now close; reconnect to continue."}},
 		},
 	})
 	return nil

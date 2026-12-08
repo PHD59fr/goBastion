@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS active_sessions (
     p_id        bigint NOT NULL,
     process_identity varchar(80) NOT NULL DEFAULT '',
     kind        longtext NOT NULL,
+    kill_requested_by varchar(64) NOT NULL DEFAULT '',
     created_at  datetime,
     updated_at  datetime,
     KEY idx_active_sessions_instance_id (instance_id),

@@ -35,9 +35,9 @@ func TestRemoveTrustAnchor_NotFound(t *testing.T) {
 	db := newTestDB(t)
 	admin := newAdminUser(t, db, "admin")
 
-	// Removing a non-existent anchor returns nil.
+	// Removing nothing must not look like a success to scripts.
 	err := RemoveTrustAnchor(db, admin, []string{"--name", "nonexistent"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err == nil {
+		t.Fatal("removing an unknown anchor reported success")
 	}
 }

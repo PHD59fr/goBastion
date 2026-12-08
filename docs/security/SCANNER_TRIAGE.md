@@ -2,11 +2,11 @@
 
 ## Current scan results
 
-The 2026-11-28 Gosec 2.30.0 scan reports 76 findings:
-32 HIGH and 44 MEDIUM scanner labels. The
-[inventory](GOSEC_2_30_0_FINDINGS.md) records the same 76 occurrences, with
+The 2026-12-08 Gosec 2.30.0 scan reports 79 findings:
+33 HIGH and 46 MEDIUM scanner labels. The
+[inventory](GOSEC_2_30_0_FINDINGS.md) records the same 79 occurrences, with
 zero new and zero missing occurrences in the SARIF comparison. Native JSON
-from the same invocation reports no Go loading errors and 210 scanned files. Findings remain
+from the same invocation reports no Go loading errors and 219 scanned files. Findings remain
 visible; individual review does not mean a clean scan.
 The Go vulnerability scan and working-tree Gitleaks scan pass; exact tools and
 scope are in [validation](../development/VALIDATION.md).
@@ -131,6 +131,19 @@ below a validated managed username. The final file is now opened with
 changing the database. No production caller of this importer was found in the
 repository. The home and `.ssh` ancestors are not descriptor-checked on this
 read path, so a future root caller must harden that traversal before use.
+
+The G703 and G304 findings at `cmd/notifier/main.go:41` open the file named by
+`DISCORD_WEBHOOK_URL_FILE` or `ALERT_WEBHOOK_URL_FILE`. Only the deployment sets
+these variables for the root notifier started by the entrypoint; no SSH session
+input reaches them. The open does not block, requires a regular file and reads at
+most 4 KiB. Symlinks are followed because orchestrators mount secrets that way,
+so the configured path and its ancestors remain trusted deployment inputs. The
+value is never logged.
+
+The G304 finding at `internal/alert/follow.go:19` opens the audit log and the two
+feeds whose paths the entrypoint sets under root-only `/run/gobastion`. The open
+refuses a final symlink or special file, covered by a regression test. Ancestors
+are not descriptor-checked.
 
 The three G304 findings at `internal/recording/spool.go:25,39,47` concern the
 spool lock, manifest and directory sync. Production SSH and DB spools use

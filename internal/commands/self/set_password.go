@@ -64,7 +64,7 @@ func SetPassword(db *gorm.DB, user *models.User, log *slog.Logger, args []string
 	log.Info("password_mfa_set", slog.String("user", user.Username))
 	console.DisplayBlock(console.ContentBlock{
 		Title: "Set Password MFA", BlockType: "success",
-		Sections: []console.SectionContent{{SubTitle: "Success", Body: []string{"Password MFA configured. It will be required at every login."}}},
+		Sections: []console.SectionContent{{SubTitle: "Success", Body: []string{"Password MFA configured. It will be required at every login.", "This session will now close; reconnect to continue."}}},
 	})
 	return nil
 }

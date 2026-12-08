@@ -22,9 +22,10 @@ ARG VERSION=dev
 # removes Go build metadata (so `go version -m` and Go-binary SBOM cataloging
 # no longer see module information) and adds startup decompression cost.
 # "cold" packs only offline/daemon helpers; "off" disables compression. "all"
-# also packs goBastion and db-worker, which are invoked on every SSH
+# (upx -9) also packs goBastion and db-worker, which are invoked on every SSH
 # authentication and database session and therefore pay the decompression cost
-# on each invocation.
+# on each invocation. "light" packs the same binaries with LZMA: smaller, but
+# with a much higher startup cost. Any UPX failure fails the build.
 ARG UPX_MODE=all
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -35,18 +36,20 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     go build -ldflags "-s -w" -o /app/secret-migrate ./cmd/secret-migrate/ && \
     go build -ldflags "-s -w" -o /app/observability ./cmd/observability/ && \
     go build -ldflags "-s -w" -o /app/recording-admin ./cmd/recording-admin/ && \
-    go build -ldflags "-s -w" -o /app/audit-writer ./cmd/audit-writer/
+    go build -ldflags "-s -w" -o /app/audit-writer ./cmd/audit-writer/ && \
+    go build -ldflags "-s -w" -o /app/notifier ./cmd/notifier/
 
 RUN set -eu; \
     case "$UPX_MODE" in \
       off) exit 0 ;; \
-      cold) bins="/app/secret-migrate /app/observability /app/recording-admin /app/audit-writer" ;; \
-      all) bins="/app/goBastion /app/db-worker /app/secret-migrate /app/observability /app/recording-admin /app/audit-writer" ;; \
-      *) echo "UPX_MODE must be off, cold or all" >&2; exit 1 ;; \
+      cold) opts="-9 --lzma"; bins="/app/secret-migrate /app/observability /app/recording-admin /app/audit-writer /app/notifier" ;; \
+      all) opts="-9"; bins="/app/goBastion /app/db-worker /app/secret-migrate /app/observability /app/recording-admin /app/audit-writer /app/notifier" ;; \
+      light) opts="-9 --lzma"; bins="/app/goBastion /app/db-worker /app/secret-migrate /app/observability /app/recording-admin /app/audit-writer /app/notifier" ;; \
+      *) echo "UPX_MODE must be off, cold, all or light" >&2; exit 1 ;; \
     esac; \
     apk add --no-cache upx; \
     for bin in $bins; do \
-      upx --best --lzma "$bin" || upx --best "$bin" || upx "$bin" || upx -t "$bin" >/dev/null; \
+      upx $opts "$bin"; \
     done
 
 # Only the integration target needs test executables.
@@ -138,11 +141,13 @@ COPY --from=go-builder --chown=0:0 --chmod=0700 /app/secret-migrate /app/secret-
 COPY --from=go-builder --chown=0:0 --chmod=0700 /app/observability /app/observability
 COPY --from=go-builder --chown=0:0 --chmod=0700 /app/recording-admin /app/recording-admin
 COPY --from=go-builder --chown=0:0 --chmod=0700 /app/audit-writer /app/audit-writer
+COPY --from=go-builder --chown=0:0 --chmod=0700 /app/notifier /app/notifier
 COPY --from=ttyrec-builder /usr/local/bin/ttyrec /usr/local/bin/ttyrec
 COPY --from=ttyrec-builder /usr/local/bin/ttyplay /usr/local/bin/ttyplay
 COPY --from=redis-client --chmod=0755 /out/redis-cli /usr/bin/redis-cli
 RUN redis-cli --version >/dev/null 2>&1
 COPY banner.txt /etc/ssh/banner
+COPY --chmod=0644 scripts/log-human.jq /usr/local/share/gobastion/log-human.jq
 COPY --chmod=0755 scripts/sudo/gobastion-adduser.sh /usr/local/sbin/gobastion-adduser
 COPY --chmod=0755 scripts/sudo/gobastion-passwd-delete.sh /usr/local/sbin/gobastion-passwd-delete
 COPY --chmod=0755 scripts/sudo/gobastion-deluser.sh /usr/local/sbin/gobastion-deluser

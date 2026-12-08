@@ -523,7 +523,7 @@ func (s *Syncer) EnforceFromDB() (resultErr error) {
 		}()
 	}
 	var failures []error
-	s.log.Info("sync_start")
+	s.log.Debug("sync_start")
 
 	// Reload config from DB to pick up admin changes.
 	config.Reload(s.db)
@@ -653,7 +653,7 @@ func (s *Syncer) EnforceFromDB() (resultErr error) {
 	if len(failures) > 0 {
 		return errors.Join(failures...)
 	}
-	s.log.Info("sync_complete")
+	s.log.Debug("sync_complete")
 	return nil
 }
 

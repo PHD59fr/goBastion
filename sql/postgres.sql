@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS active_sessions (
     pid         bigint NOT NULL,
     process_identity varchar(80) NOT NULL DEFAULT '',
     kind        text NOT NULL,
+    kill_requested_by varchar(64) NOT NULL DEFAULT '',
     created_at  timestamptz,
     updated_at  timestamptz
 );

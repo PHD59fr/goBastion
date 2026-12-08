@@ -145,7 +145,7 @@ func Connect(db *gorm.DB, user models.User, logger slog.Logger, params string) e
 	jumpChain := formatHopChain(hops)
 	log := buildSSHLogger(logger, user.Username, sshFrom, protocol, requestedTarget, effectiveTarget, jumpChain)
 
-	log.Info("ssh_connect")
+	log.Info("ssh_connect_requested")
 
 	forcedHost, err := resolveForcedHost(db, user, sshHost)
 	if err != nil {
@@ -1187,7 +1187,7 @@ func SFTPSession(db *gorm.DB, user models.User, logger slog.Logger, params strin
 		return err
 	}
 
-	log.Info("sftp_session", slog.String("to", access.Source))
+	log.Info("sftp_session", slog.String("to", access.Source), slog.String("effective_user", access.Username))
 	if err = sftpProxy.Proxy(db, access); err != nil {
 		log.Error("sftp_session", slog.String("error", err.Error()))
 		return err

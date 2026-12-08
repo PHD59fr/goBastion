@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -22,7 +23,7 @@ func ListGuestAccesses(db *gorm.DB, currentUser *models.User, args []string) err
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(account) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(account) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "List Guest Accesses",
 			BlockType: "error",

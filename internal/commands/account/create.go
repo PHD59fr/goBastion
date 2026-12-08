@@ -14,6 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"gorm.io/gorm"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/osadapter"
 	"goBastion/internal/utils/console"
@@ -33,7 +34,7 @@ func Create(db *gorm.DB, adapter osadapter.SystemAdapter, currentUser *models.Us
 	var flagOut strings.Builder
 	fs.SetOutput(&flagOut)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(username) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(username) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Account Create",
 			BlockType: "error",

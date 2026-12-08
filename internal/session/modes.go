@@ -939,10 +939,6 @@ func checkMFA(db *gorm.DB, user *models.User, log *slog.Logger) bool {
 			return false
 		}
 		log.Info("mfa_success", slog.String("event", "mfa_password"), slog.String("user", user.Username), slog.String("from", ip))
-	} else {
-		// Dummy bcrypt comparison to normalize timing regardless of whether
-		// password MFA is configured, preventing timing side-channel disclosure.
-		_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$abcdefghijklmnopqrstuuXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"), []byte("x"))
 	}
 
 	// TOTP check

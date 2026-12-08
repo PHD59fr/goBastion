@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -22,7 +23,7 @@ func DelDBAlias(db *gorm.DB, currentUser *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(aliasID) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(aliasID) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Group DB Alias",
 			BlockType: "error",

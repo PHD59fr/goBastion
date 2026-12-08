@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
@@ -36,7 +37,7 @@ func AddAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || groupName == "" || server == "" || username == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || groupName == "" || server == "" || username == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Add Group Access",
 			BlockType: "error",

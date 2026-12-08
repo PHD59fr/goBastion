@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -20,7 +21,7 @@ func RemoveTrustAnchor(db *gorm.DB, currentUser *models.User, args []string) err
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || name == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || name == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Remove PIV Trust Anchor",
 			BlockType: "error",
@@ -47,9 +48,7 @@ func RemoveTrustAnchor(db *gorm.DB, currentUser *models.User, args []string) err
 			BlockType: "error",
 			Sections:  []console.SectionContent{{SubTitle: "Error", Body: []string{fmt.Sprintf("Trust anchor '%s' not found.", name)}}},
 		})
-		// Idempotent: removing an absent anchor reports the condition but does
-		// not fail scripts that already achieved the desired state.
-		return nil
+		return fmt.Errorf("trust anchor not found: %s", name)
 	}
 
 	console.DisplayBlock(console.ContentBlock{

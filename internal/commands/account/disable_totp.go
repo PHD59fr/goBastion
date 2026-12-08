@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -17,7 +18,7 @@ func DisableTOTP(db *gorm.DB, currentUser *models.User, log *slog.Logger, args [
 	fs := flag.NewFlagSet("accountDisableTOTP", flag.ContinueOnError)
 	var username string
 	fs.StringVar(&username, "user", "", "Username whose TOTP to disable")
-	parseErr := fs.Parse(args)
+	parseErr := cmdhelper.Parse(fs, args)
 	if parseErr != nil || strings.TrimSpace(username) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Account Disable TOTP",

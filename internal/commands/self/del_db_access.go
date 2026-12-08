@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -28,7 +29,7 @@ func DelDBAccess(db *gorm.DB, user *models.User, args []string) error {
 	})
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
-	err := fs.Parse(args)
+	err := cmdhelper.Parse(fs, args)
 	if err != nil {
 		if strings.Contains(err.Error(), "invalid access ID format") {
 			console.DisplayBlock(console.ContentBlock{

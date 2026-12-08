@@ -264,79 +264,11 @@ func (w *slogWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
-// plainTextHandler writes human-readable log records to an io.Writer.
-type plainTextHandler struct {
-	mu       *sync.Mutex
-	w        io.Writer
-	min      slog.Level
-	preAttrs []slog.Attr
-}
-
-// newPlainTextHandler creates a handler that writes formatted text lines.
-func newPlainTextHandler(w io.Writer) *plainTextHandler {
-	return &plainTextHandler{mu: &sync.Mutex{}, w: w, min: slog.LevelInfo}
-}
-
-// Enabled returns true if the level meets the minimum threshold.
-func (h *plainTextHandler) Enabled(_ context.Context, level slog.Level) bool {
-	return level >= h.min
-}
-
-// Handle writes a human-readable log line:
-//
-//	2006-01-02 15:04:05.000 LEVEL  message  key1=value1 key2=value2
-func (h *plainTextHandler) Handle(_ context.Context, r slog.Record) error {
-	var b strings.Builder
-	b.WriteString(r.Time.Format("2006-01-02 15:04:05.000"))
-	b.WriteByte(' ')
-	b.WriteString(r.Level.String())
-	if len(r.Level.String()) < 5 {
-		b.WriteByte(' ')
-	}
-	b.WriteByte(' ')
-	b.WriteString(sanitizeLogText(r.Message))
-
-	emitAttr := func(a slog.Attr) bool {
-		a = safeAttribute(a)
-		b.WriteByte(' ')
-		b.WriteString(sanitizeLogText(a.Key))
-		b.WriteByte('=')
-		b.WriteString(sanitizeLogText(fmt.Sprint(a.Value.Any())))
-		return true
-	}
-	for _, a := range h.preAttrs {
-		emitAttr(a)
-	}
-	r.Attrs(emitAttr)
-	b.WriteByte('\n')
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	data := []byte(b.String())
-	n, err := h.w.Write(data)
-	if err == nil && n != len(data) {
-		return io.ErrShortWrite
-	}
-	return err
-}
-
-// WithAttrs returns a new handler with pre-attached attributes.
-func (h *plainTextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	merged := make([]slog.Attr, len(h.preAttrs)+len(attrs))
-	copy(merged, h.preAttrs)
-	copy(merged[len(h.preAttrs):], attrs)
-	return &plainTextHandler{mu: h.mu, w: h.w, min: h.min, preAttrs: merged}
-}
-
-// WithGroup is a no-op.
-func (h *plainTextHandler) WithGroup(_ string) slog.Handler { return h }
-
 // NewLogger returns a logger writing to the configured log file (always)
 // and to syslog (best-effort).
 //
-// Log format is controlled by the LOG_FORMAT environment variable:
-//   - "json"  (default): structured JSON lines — compatible with log aggregators
-//   - "plain": human-readable timestamped text — useful for local debugging
+// The file is always structured JSON. LOG_FORMAT only changes how the
+// container entrypoint renders its output.
 func NewLogger() *slog.Logger {
 	cfg := config.DefaultConfig()
 	if os.Geteuid() != 0 && cfg.Paths.LogFile == config.DefaultLogFilePath() {
@@ -351,15 +283,7 @@ func NewLogger() *slog.Logger {
 		f = os.Stderr
 	}
 
-	format := strings.ToLower(strings.TrimSpace(os.Getenv("LOG_FORMAT")))
-	var fileHandler slog.Handler
-	if format == "plain" {
-		fileHandler = newPlainTextHandler(f)
-	} else {
-		fileHandler = newJSONHandler(f)
-	}
-
-	handlers := []slog.Handler{fileHandler}
+	handlers := []slog.Handler{newJSONHandler(f)}
 
 	if sysWriter := openSyslog(); sysWriter != nil {
 		handlers = append(handlers, &syslogHandler{writer: sysWriter, level: slog.LevelInfo})
@@ -377,8 +301,6 @@ func openSyslog() syslogWriter {
 }
 
 func newSessionLogger(audit io.Writer, sysWriter syslogWriter) *slog.Logger {
-	// The collector protocol always transports JSON, independently of the
-	// root process's local LOG_FORMAT setting.
 	handlers := []slog.Handler{newJSONHandler(audit)}
 	if sysWriter != nil {
 		handlers = append(handlers, &syslogHandler{writer: sysWriter, level: slog.LevelInfo})

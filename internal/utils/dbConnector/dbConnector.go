@@ -138,6 +138,10 @@ func ConnectContext(ctx context.Context, db *gorm.DB, user models.User, access m
 		access.Database = database
 	}
 
+	if access.Protocol != "redis" && !validation.IsValidDatabaseName(access.Database) {
+		return fmt.Errorf("invalid database name %q", access.Database)
+	}
+
 	clientArgs := buildClientArgs(access)
 	sandbox, cleanup, err := sandboxCommand(runCtx, access.Host, access.Port, clientBin, clientArgs, brokerEnv(access))
 	if err != nil {
@@ -913,7 +917,7 @@ func buildClientArgs(access models.DBAccessRight) []string {
 			"--protocol=tcp",
 		)
 		if access.Database != "" {
-			args = append(args, access.Database)
+			args = append(args, "--database="+access.Database)
 		}
 
 	case "postgres":

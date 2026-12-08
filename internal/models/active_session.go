@@ -18,6 +18,8 @@ type ActiveSession struct {
 	// Empty identities are retained for live legacy sessions until they drain.
 	ProcessIdentity string `gorm:"size:80;not null;default:''"`
 	Kind            string `gorm:"not null"`
+	// KillRequestedBy names the administrator who asked this session to stop.
+	KillRequestedBy string `gorm:"size:64;not null;default:''"`
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }

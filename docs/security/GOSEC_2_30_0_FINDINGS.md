@@ -1,9 +1,9 @@
 # Gosec findings
 
-Current scan: Gosec 2.30.0, 2026-11-28, `-nosec=true -fmt=sarif ./...`.
-The scanner exits 1 with 76 findings (32 HIGH, 44 MEDIUM scanner labels).
-The native JSON from the same scan reports no Go loading errors and 210 scanned
-files. This inventory contains the same 76 occurrences; comparison found zero
+Current scan: Gosec 2.30.0, 2026-12-08, `-nosec=true -fmt=sarif ./...`.
+The scanner exits 1 with 79 findings (33 HIGH, 46 MEDIUM scanner labels).
+The native JSON from the same scan reports no Go loading errors and 219 scanned
+files. This inventory contains the same 79 occurrences; comparison found zero
 new and zero missing occurrences. A previous 2026-11-10 scan
 reported 84 findings; its 85-row working inventory included one extra MEDIUM
 occurrence. The baseline comparison checks rule ID,
@@ -92,3 +92,6 @@ remain open.
 | G302 | MEDIUM | HIGH | [internal/dbsandbox/sandbox.go:44](../../internal/dbsandbox/sandbox.go#L44) | Expect file permissions to be 0600 or less | Reviewed: this mode is for a root-owned directory, opened no-follow and checked before descriptor-based chmod; jail UIDs require traversal. See SCANNER_TRIAGE.md. |
 | G306 | MEDIUM | HIGH | [internal/dbsandbox/sandbox.go:104](../../internal/dbsandbox/sandbox.go#L104) | Expect WriteFile permissions to be 0600 or less | Reviewed: hosts mapping contains only selected host/IP and localhost entries; the later `0500` jail-owned directory restricts access. See SCANNER_TRIAGE.md. |
 | G505 | MEDIUM | HIGH | [internal/utils/totp/totp.go:6](../../internal/utils/totp/totp.go#L6) | Blocklisted import crypto/sha1: weak cryptographic primitive | Reviewed: SHA-1 is used only inside HMAC for RFC 6238 TOTP interoperability, not as a collision-resistant file hash; six-digit guessing still requires rate limits and replay protection. See SCANNER_TRIAGE.md. |
+| G703 | HIGH | HIGH | [cmd/notifier/main.go:41](../../cmd/notifier/main.go#L41) | Path traversal via taint analysis: os.OpenFile | Reviewed: operator-set webhook `_FILE` path; bounded read of a regular file. See SCANNER_TRIAGE.md. |
+| G304 | MEDIUM | HIGH | [cmd/notifier/main.go:41](../../cmd/notifier/main.go#L41) | Potential file inclusion via variable | Reviewed: same operator-set secret path; symlinks are followed for orchestrator mounts. See SCANNER_TRIAGE.md. |
+| G304 | MEDIUM | HIGH | [internal/alert/follow.go:19](../../internal/alert/follow.go#L19) | Potential file inclusion via variable | Reviewed: log paths set by the entrypoint or fixed by default; no-follow regular-file open. See SCANNER_TRIAGE.md. |

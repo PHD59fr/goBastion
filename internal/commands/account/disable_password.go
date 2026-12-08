@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -20,7 +21,7 @@ func DisablePassword(db *gorm.DB, currentUser *models.User, log *slog.Logger, ar
 	fs.StringVar(&targetUser, "user", "", "Target username")
 	fs.SetOutput(&buf)
 
-	parseErr := fs.Parse(args)
+	parseErr := cmdhelper.Parse(fs, args)
 	if parseErr != nil || targetUser == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Disable Account Password MFA",

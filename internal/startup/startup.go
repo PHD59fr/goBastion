@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/term"
 	"gorm.io/gorm"
 
 	cmdaccount "goBastion/internal/commands/account"
@@ -81,13 +83,21 @@ func Run(db *gorm.DB, log *slog.Logger, adapter osadapter.SystemAdapter) int {
 			return 1
 		}
 		recording.Recover(config.Get().Paths.TtyrecDir, log)
-		fmt.Fprintln(os.Stderr, "Syncing database state to OS...")
+		// Progress lines are for an operator at a terminal; the periodic worker
+		// already records sync_result in the structured logs.
+		interactive := term.IsTerminal(int(os.Stderr.Fd()))
+		if interactive {
+			fmt.Fprintln(os.Stderr, "Syncing database state to OS...")
+		}
 		if err := syncer.EnforceFromDB(); err != nil {
 			log.Error("sync_failed", slog.Any("error", err))
 			fmt.Fprintf(os.Stderr, "Sync failed: %v\n", err)
 			return 1
 		}
-		fmt.Fprintln(os.Stderr, "✅ Sync complete.")
+		pruneRecordings(log)
+		if interactive {
+			fmt.Fprintln(os.Stderr, "✅ Sync complete.")
+		}
 
 	case *syncUserFlag != "":
 		return runSyncUser(db, syncer, *syncUserFlag)
@@ -327,4 +337,33 @@ func runDisablePassword(db *gorm.DB, log *slog.Logger, username string) int {
 	log.Info("disable_password", slog.String("user", username))
 	fmt.Printf("✅ Password MFA disabled for user '%s'.\n", username)
 	return 0
+}
+
+const pruneInterval = 24 * time.Hour
+
+// pruneMarker lives in the root-only runtime directory, so a restart prunes again.
+var pruneMarker = "/run/gobastion/recording-prune.last"
+
+// pruneDue limits the walk of the whole archive to once per pruneInterval.
+func pruneDue(now time.Time) bool {
+	info, err := os.Lstat(pruneMarker)
+	return err != nil || now.Sub(info.ModTime()) >= pruneInterval
+}
+
+// pruneRecordings applies the opt-in retention policy. A failure is reported
+// but does not fail the sync, whose purpose is access reconciliation.
+func pruneRecordings(log *slog.Logger) {
+	policy := config.Get().TTYRec
+	if !policy.RetentionEnabled || policy.RetentionDays <= 0 || !pruneDue(time.Now()) {
+		return
+	}
+	removed, err := recording.Prune(config.Get().Paths.TtyrecDir, time.Duration(policy.RetentionDays)*24*time.Hour, time.Now(), log)
+	if err != nil {
+		log.Error("recording_prune_failed", slog.Any("error", err))
+	} else if err := os.WriteFile(pruneMarker, nil, 0o600); err != nil {
+		log.Debug("recording_prune_marker_unavailable", slog.Any("error", err))
+	}
+	if removed > 0 {
+		log.Info("recording_prune_result", slog.Int("removed", removed), slog.Int("retention_days", policy.RetentionDays))
+	}
 }

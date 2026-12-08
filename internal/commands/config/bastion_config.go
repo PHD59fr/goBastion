@@ -751,7 +751,13 @@ func applyValue(db *gorm.DB, key, newValue string) error {
 	}
 	section, field := parts[0], parts[1]
 
-	cfg := config.Get()
+	return config.UpdateConfig(db, func(cfg *config.Config) (*config.Config, error) {
+		return patchConfig(cfg, key, section, field, newValue)
+	})
+}
+
+// patchConfig returns a copy of cfg with a single validated key changed.
+func patchConfig(cfg *config.Config, key, section, field, newValue string) (*config.Config, error) {
 
 	// Serialize the full in-memory config (which always contains every section,
 	// even ones absent from an older persisted DB row) into a mutable map, then
@@ -759,11 +765,11 @@ func applyValue(db *gorm.DB, key, newValue string) error {
 	// "unknown section" for sections that only existed as defaults.
 	rawBytes, err := json.Marshal(cfg)
 	if err != nil {
-		return fmt.Errorf("marshal config: %w", err)
+		return nil, fmt.Errorf("marshal config: %w", err)
 	}
 	var raw map[string]any
 	if err := json.Unmarshal(rawBytes, &raw); err != nil {
-		return fmt.Errorf("parse config: %w", err)
+		return nil, fmt.Errorf("parse config: %w", err)
 	}
 
 	sec, ok := raw[section].(map[string]any)
@@ -776,51 +782,55 @@ func applyValue(db *gorm.DB, key, newValue string) error {
 	switch key {
 	case "session.idle_timeout":
 		if d, perr := parseDurationInput(newValue); perr == nil && d > 0 && d < 30*time.Second {
-			return fmt.Errorf("idle_timeout must be at least 30s (use 0 to disable)")
+			return nil, fmt.Errorf("idle_timeout must be at least 30s (use 0 to disable)")
+		}
+	case "ttyrec.retention_days":
+		if days, perr := strconv.Atoi(strings.TrimSpace(newValue)); perr != nil || days < 0 || days > 36500 {
+			return nil, fmt.Errorf("retention_days must be between 0 (keep forever) and 36500")
 		}
 	case "session.max_session_duration":
 		if d, perr := parseDurationInput(newValue); perr == nil && d > 0 && d < 30*time.Second {
-			return fmt.Errorf("max_session_duration must be at least 30s (use 0 for unlimited)")
+			return nil, fmt.Errorf("max_session_duration must be at least 30s (use 0 for unlimited)")
 		}
 	case "security.group_visibility.mode":
 		switch strings.ToLower(strings.TrimSpace(newValue)) {
 		case "open", "members", "managers", "private":
 		default:
-			return fmt.Errorf("group_visibility.mode must be one of: open, members, managers, private")
+			return nil, fmt.Errorf("group_visibility.mode must be one of: open, members, managers, private")
 		}
 	case "security.egress_key_visibility.mode":
 		switch strings.ToLower(strings.TrimSpace(newValue)) {
 		case "discoverable", "members", "managers", "private":
 		default:
-			return fmt.Errorf("egress_key_visibility.mode must be one of: discoverable, members, managers, private")
+			return nil, fmt.Errorf("egress_key_visibility.mode must be one of: discoverable, members, managers, private")
 		}
 	}
 
 	current, parent, leaf, err := resolveConfigLeaf(sec, field)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	coerced, err := coerceValue(fmt.Sprintf("%v", current), newValue)
 	if err != nil {
-		return fmt.Errorf("invalid value: %v", err)
+		return nil, fmt.Errorf("invalid value: %v", err)
 	}
 	parent[leaf] = coerced
 
 	patchedJSON, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	// Build a fresh Config from defaults so we don't mutate the shared
 	// defaults pointer that GetDefaults() returns.
 	patchedCfg := config.DefaultConfig()
 	if err := json.Unmarshal(patchedJSON, patchedCfg); err != nil {
-		return err
+		return nil, err
 	}
 	patchedCfg.InternalDB.Driver = cfg.InternalDB.Driver
 	patchedCfg.InternalDB.DSN = cfg.InternalDB.DSN
 
-	return config.SaveConfig(db, patchedCfg)
+	return patchedCfg, nil
 }
 
 func resolveConfigLeaf(section map[string]any, field string) (current any, parent map[string]any, leaf string, err error) {

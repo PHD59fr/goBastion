@@ -98,7 +98,14 @@ func AddIngressKeyPIV(db *gorm.DB, currentUser *models.User, args []string) erro
 		return fmt.Errorf("cannot read intermediate file: %w", err)
 	}
 
-	// Remaining args after flags is the SSH public key text
+	// Remaining args after flags is the SSH public key text. An option placed
+	// after it would otherwise be silently ignored.
+	for _, arg := range fs.Args() {
+		if strings.HasPrefix(arg, "-") {
+			console.ErrorBlock("Add PIV Ingress Key", "Usage", "Options must come before the SSH public key.")
+			return fmt.Errorf("option after the SSH public key")
+		}
+	}
 	sshKeyText := strings.Join(fs.Args(), " ")
 	if sshKeyText == "" {
 		console.DisplayBlock(console.ContentBlock{

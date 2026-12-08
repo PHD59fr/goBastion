@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
@@ -18,7 +19,7 @@ func AddAlias(db *gorm.DB, user *models.User, args []string) error {
 	var alias, hostname string
 	fs.StringVar(&alias, "alias", "", "Alias")
 	fs.StringVar(&hostname, "hostname", "", "Host name")
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Add Personal Alias",
 			BlockType: "error",

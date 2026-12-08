@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils"
 	"goBastion/internal/utils/console"
@@ -21,7 +22,7 @@ func Info(db *gorm.DB, currentUser *models.User, args []string) error {
 	fs.StringVar(&username, "user", "", "Username to display information")
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Account Info",
 			BlockType: "error",

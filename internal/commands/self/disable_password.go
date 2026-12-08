@@ -47,7 +47,7 @@ func DisablePassword(db *gorm.DB, user *models.User, log *slog.Logger, args []st
 	console.DisplayBlock(console.ContentBlock{
 		Title:     "Disable Password MFA",
 		BlockType: "success",
-		Sections:  []console.SectionContent{{SubTitle: "Success", Body: []string{"Password MFA has been disabled for your account."}}},
+		Sections:  []console.SectionContent{{SubTitle: "Success", Body: []string{"Password MFA has been disabled for your account.", "This session will now close; reconnect to continue."}}},
 	})
 	return nil
 }

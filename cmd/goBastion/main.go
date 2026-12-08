@@ -244,10 +244,8 @@ func runMain() int {
 	// path and does not trigger Load(), so this runs before bootstrap.
 	log := newStartupLogger()
 	slog.SetDefault(log)
-	diagnostic := log.Info
-	if os.Geteuid() != 0 {
-		diagnostic = log.Debug
-	}
+	// Routine timings are not operator events; keep them out of the default level.
+	diagnostic := log.Debug
 
 	// G1: accept bootstrap secrets from an inherited fd (wrapper passes
 	// --bootstrap-fd=N) so they do not appear in the process's initial
@@ -315,7 +313,7 @@ func runMain() int {
 	}
 	// Every execution has loaded its DB connection and immutable keyring. Keep
 	// bootstrap credentials out of children, including root startup helpers.
-	for _, name := range []string{"DB_DSN", "EGRESS_ENC_KEY", "EGRESS_ENC_KEY_FILE", "EGRESS_ENC_KEYS", "EGRESS_ENC_KEYS_FILE", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS"} {
+	for _, name := range []string{"DB_DSN", "EGRESS_ENC_KEY", "EGRESS_ENC_KEY_FILE", "EGRESS_ENC_KEYS", "EGRESS_ENC_KEYS_FILE", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "DISCORD_WEBHOOK_URL", "ALERT_WEBHOOK_URL"} {
 		_ = os.Unsetenv(name)
 	}
 	if !hasArg("--dbImport") && !hasArg("--dbExport") {

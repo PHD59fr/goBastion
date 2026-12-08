@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"time"
@@ -90,6 +91,7 @@ func terminateRevokedSession(db *gorm.DB, sessionID string, log *slog.Logger, ti
 func startSessionActorMonitor(ctx context.Context, db *gorm.DB, actorID uuid.UUID, sessionID string, initial models.User, log *slog.Logger) (stop func()) {
 	baseline := snapshotActorAuthState(&initial)
 	ctx, cancel := context.WithCancel(ctx)
+	startSessionHeartbeat(ctx, db, sessionID, sessionHeartbeatInterval)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -104,6 +106,9 @@ func startSessionActorMonitor(ctx context.Context, db *gorm.DB, actorID uuid.UUI
 				var fresh models.User
 				err := db.WithContext(queryCtx).First(&fresh, "id = ?", actorID).Error
 				if err == nil {
+					err = checkKillRequest(queryCtx, db, sessionID)
+				}
+				if err == nil {
 					err = queryCtx.Err()
 				}
 				qcancel()
@@ -114,6 +119,9 @@ func startSessionActorMonitor(ctx context.Context, db *gorm.DB, actorID uuid.UUI
 					reason := "account disabled or unavailable"
 					if err == nil {
 						reason = "account authorization changed"
+					}
+					if errors.Is(err, errSessionKillRequested) {
+						reason = errSessionKillRequested.Error()
 					}
 					if log != nil {
 						log.Warn("session_revoked", slog.String("reason", reason))

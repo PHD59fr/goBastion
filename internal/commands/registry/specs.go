@@ -60,7 +60,7 @@ var commandRegistry = []CommandMeta{
 		Args: []ArgSpec{
 			{"--server", "Server name"}, {"--username", "SSH username"}, {"--port", "Port number"},
 			{"--comment", "Comment"}, {"--from", "Allowed source CIDRs (comma-separated)"},
-			{"--ttl", "Access expiry in days"}, {"--protocol", "Protocol restriction: ssh, scpupload, scpdownload, sftp, rsync"},
+			{"--ttl", "Access expiry in days"}, {"--force", "Skip the connectivity check"}, {"--protocol", "Protocol restriction: ssh, scpupload, scpdownload, sftp, rsync"},
 		}},
 	{Name: "selfDelAccess", Description: "Delete a personal access", Permission: "selfDelAccess",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Server accesses (personal)", Mutating: true,
@@ -182,7 +182,7 @@ var commandRegistry = []CommandMeta{
 		}},
 	{Name: "accountDelAccess", Description: "Remove access from an account", Permission: "accountDelAccess",
 		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Account accesses", Mutating: true,
-		Args: []ArgSpec{{"--access", "Access ID"}}},
+		Args: []ArgSpec{{"--id", "Access ID"}}},
 	{Name: "whoHasAccessTo", Description: "List accounts with access to a server", Permission: "whoHasAccessTo",
 		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Account accesses",
 		Args: []ArgSpec{{"--server", "Server"}}},
@@ -201,6 +201,14 @@ var commandRegistry = []CommandMeta{
 	{Name: "accountExpire", Description: "Immediately lock a user account (force disable)", Permission: "accountExpire",
 		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Accounts", Mutating: true,
 		Args: []ArgSpec{{"--user", "Username to lock"}}},
+
+	// --- Running sessions ---
+	{Name: "adminListSessions", Description: "List running sessions", Permission: "adminListSessions",
+		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Sessions",
+		Args: []ArgSpec{{"--user", "Filter by username"}}},
+	{Name: "adminKillSession", Description: "Stop a running session", Permission: "adminKillSession",
+		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Sessions", Mutating: true,
+		Args: []ArgSpec{{"--id", "Session ID"}, {"--user", "Stop every session of a user"}}},
 
 	// --- PIV ---
 	{Name: "pivAddTrustAnchor", Description: "Add a PIV/YubiKey CA trust anchor", Permission: "pivAddTrustAnchor",
@@ -287,7 +295,6 @@ var commandRegistry = []CommandMeta{
 		Features: []string{"groups"},
 		Args: []ArgSpec{
 			{"--group", "Group name"}, {"--type", "Key type"}, {"--size", "Key size"},
-			{"--comment", "Key comment"},
 		}},
 
 	// --- Groups: Accesses ---
@@ -308,7 +315,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelAccess", Description: "Remove access from a group", Permission: "groupDelAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group accesses", Mutating: true,
 		Features: []string{"groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--access", "Access ID to remove"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Access ID to remove"}}},
 	{Name: "groupSetMFA", Description: "Enable/disable JIT MFA requirement for a group", Permission: "groupSetMFA",
 		Category: "MANAGE GROUPS", SubCategory: "Group accesses", Mutating: true,
 		Features: []string{"groups"},
@@ -331,7 +338,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelGuestAccess", Description: "Remove a guest access grant from a group", Permission: "groupDelGuestAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest accesses", Mutating: true,
 		Features: []string{"guest_access", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--grant", "Grant ID (optional, removes all if omitted)"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--id", "Grant ID (optional, removes all if omitted)"}}},
 	{Name: "groupListGuestAccesses", Description: "List guest accesses for a user in a group", Permission: "groupListGuestAccesses",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest accesses",
 		Features: []string{"guest_access", "groups"},
@@ -389,7 +396,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelGuestDBAccess", Description: "Remove guest database access grant from a group", Permission: "groupDelGuestDBAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest database accesses", Mutating: true,
 		Features: []string{"database", "guest_access", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--grant", "Grant ID (optional)"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--id", "Grant ID (optional)"}}},
 	{Name: "groupListGuestDBAccesses", Description: "List guest database accesses for a user in a group", Permission: "groupListGuestDBAccesses",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest database accesses",
 		Features: []string{"database", "guest_access", "groups"},
@@ -413,14 +420,14 @@ var commandRegistry = []CommandMeta{
 	{Name: "ttyList", Description: "List recorded tty sessions", Permission: "ttyList",
 		Category: "TTY SESSIONS", SubCategory: "",
 		Features: []string{"tty_play"},
-		Args: []ArgSpec{
+		Args: []ArgSpec{{"--user", "Username (admin only)"},
 			{"--startDate", "Start date"}, {"--endDate", "End date"},
 			{"--host", "Filter by server hostname"},
 		}},
 	{Name: "ttyPlay", Description: "Replay a recorded tty session", Permission: "ttyPlay",
 		Category: "TTY SESSIONS", SubCategory: "",
 		Features: []string{"tty_play"},
-		Args:     []ArgSpec{{"--file", "File name"}}},
+		Args:     []ArgSpec{{"--user", "Username (admin only)"}, {"--file", "File name"}}},
 
 	// --- Misc ---
 	{Name: "help", Description: "Display this help message", Permission: "help",

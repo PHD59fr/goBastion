@@ -267,9 +267,10 @@ type ForceOSHOnlyConfig struct {
 
 type TTYRecConfig struct {
 	Enabled bool `json:"enabled" toml:"enabled"`
-	// RetentionDays is persisted but not applied: no pruning job reads it, so it
-	// is not editable via bastionConfig yet.
-	RetentionDays int `json:"retention_days" toml:"retention_days"` // 0 = keep forever
+	// RetentionEnabled must be set explicitly before anything is deleted:
+	// existing installations already store a RetentionDays value.
+	RetentionEnabled bool `json:"retention_enabled" toml:"retention_enabled"`
+	RetentionDays    int  `json:"retention_days" toml:"retention_days"` // 0 = keep forever
 }
 
 type SessionLimitsConfig struct {
@@ -633,6 +634,47 @@ func SaveConfig(db *gorm.DB, cfg *Config) error {
 	return saveConfigLocked(db, cfg)
 }
 
+// UpdateConfig applies patch to the persisted configuration, not to the copy
+// loaded when this process started, so concurrent edits of other keys survive.
+func UpdateConfig(db *gorm.DB, patch func(current *Config) (*Config, error)) error {
+	configMu.Lock()
+	defer configMu.Unlock()
+	boot := globalBoot.Load()
+	if boot == nil {
+		return fmt.Errorf("bootstrap not loaded")
+	}
+	var saved *Config
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		current, err := readConfigFromDB(tx.Clauses(clause.Locking{Strength: "UPDATE"}), boot.InstanceID)
+		if err != nil {
+			return err
+		}
+		current.InternalDB.Driver, current.InternalDB.DSN = boot.DBDriver, boot.DBDSN
+		next, err := patch(current)
+		if err != nil {
+			return err
+		}
+		jsonData, err := json.MarshalIndent(next, "", "  ")
+		if err != nil {
+			return fmt.Errorf("marshal config: %w", err)
+		}
+		if err := tx.Table("bastion_instances").Where("instance_id = ?", boot.InstanceID).
+			Update("config", string(jsonData)).Error; err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		saved = next
+		return nil
+	}); err != nil {
+		return err
+	}
+	global.Store(saved)
+	models.SetRestrictedCmdsEnabled(saved.RestrictedCmds.Enabled)
+	models.SetGroupVisibilityMode(saved.Security.GroupVisibility.Mode)
+	models.SetEgressKeyVisibilityMode(saved.Security.EgressKeyVisibility.Mode)
+	slog.Info("config_saved", slog.String("instance_id", boot.InstanceID))
+	return nil
+}
+
 // saveConfigLocked persists the config without taking configMu. Callers must
 // hold configMu (used by LoadFromDB/Reload which normalize while locked).
 func saveConfigLocked(db *gorm.DB, cfg *Config) error {
@@ -893,9 +935,8 @@ func ConfigDiff() []ConfigEntry {
 
 	// Recording + session limits
 	add("ttyrec", "enabled", fmt.Sprintf("%t", cfg.TTYRec.Enabled), fmt.Sprintf("%t", def.TTYRec.Enabled))
-	// retention_days is intentionally absent: no pruning job consumes
-	// TTYRec.RetentionDays, so exposing it would advertise a knob that has no
-	// effect. The key stays in the stored JSON for a future cleanup job.
+	add("ttyrec", "retention_enabled", fmt.Sprintf("%t", cfg.TTYRec.RetentionEnabled), fmt.Sprintf("%t", def.TTYRec.RetentionEnabled))
+	add("ttyrec", "retention_days", fmt.Sprintf("%d", cfg.TTYRec.RetentionDays), fmt.Sprintf("%d", def.TTYRec.RetentionDays))
 	add("session", "idle_timeout", cfg.Session.IdleTimeout.String(), def.Session.IdleTimeout.String())
 	add("session", "max_session_duration", cfg.Session.MaxSessionDuration.String(), def.Session.MaxSessionDuration.String())
 	add("session", "max_concurrent_sessions", fmt.Sprintf("%d", cfg.Session.MaxConcurrentSessions), fmt.Sprintf("%d", def.Session.MaxConcurrentSessions))
@@ -957,11 +998,8 @@ func ResetForTesting() {
 	models.SetEgressKeyVisibilityMode("discoverable")
 }
 
-// Successful session bootstrap diagnostics do not require durable audit writes.
+// Successful configuration loads are routine: every authentication, session and
+// periodic sync would otherwise repeat them in the logs.
 func logLoadDiagnostic(message string, args ...any) {
-	if os.Geteuid() != 0 {
-		slog.Debug(message, args...)
-		return
-	}
-	slog.Info(message, args...)
+	slog.Debug(message, args...)
 }

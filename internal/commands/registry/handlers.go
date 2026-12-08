@@ -12,6 +12,7 @@ import (
 	cmdrealm "goBastion/internal/commands/realm"
 	cmdrestricted "goBastion/internal/commands/restricted"
 	cmdself "goBastion/internal/commands/self"
+	cmdsessions "goBastion/internal/commands/sessions"
 	cmdtotp "goBastion/internal/commands/totp"
 	cmdtty "goBastion/internal/commands/tty"
 	"goBastion/internal/models"
@@ -70,6 +71,10 @@ func buildHandlers(db *gorm.DB, user *models.User, log *slog.Logger, adapter osa
 		"accountDisablePassword": func() error { return cmdaccount.DisablePassword(db, user, log, args) },
 		"accountUnexpire":        func() error { return cmdaccount.Unexpire(db, user, args) },
 		"accountExpire":          func() error { return cmdaccount.Expire(db, user, args) },
+
+		// Running sessions
+		"adminListSessions": func() error { return cmdsessions.List(db, user, args) },
+		"adminKillSession":  func() error { return cmdsessions.Kill(db, user, log, args) },
 
 		// PIV
 		"pivAddTrustAnchor":    func() error { return cmdpiv.AddTrustAnchor(db, user, args) },
