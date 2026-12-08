@@ -9,6 +9,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -28,7 +29,7 @@ func GrantAdd(db *gorm.DB, currentUser *models.User, args []string) error {
 	fs.StringVar(&command, "command", "", "Restricted command name")
 	var out bytes.Buffer
 	fs.SetOutput(&out)
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(username) == "" || strings.TrimSpace(command) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(username) == "" || strings.TrimSpace(command) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Restricted Grant Add",
 			BlockType: "error",
@@ -108,7 +109,7 @@ func GrantDel(db *gorm.DB, currentUser *models.User, args []string) error {
 	fs.StringVar(&command, "command", "", "Restricted command name")
 	var out bytes.Buffer
 	fs.SetOutput(&out)
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(username) == "" || strings.TrimSpace(command) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(username) == "" || strings.TrimSpace(command) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Restricted Grant Del",
 			BlockType: "error",
@@ -158,7 +159,7 @@ func GrantList(db *gorm.DB, currentUser *models.User, args []string) error {
 	fs.StringVar(&username, "user", "", "Optional username filter")
 	var out bytes.Buffer
 	fs.SetOutput(&out)
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Restricted Grant List",
 			BlockType: "error",

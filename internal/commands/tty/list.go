@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/utils"
@@ -38,7 +39,7 @@ func List(db *gorm.DB, u *models.User, args []string) error {
 		bodyUsage = []string{"Usage: ttyList [--user <username>] [--host <hostname>] [--startDate <YYYY-MM-DD>] [--endDate <YYYY-MM-DD>]"}
 	}
 
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "TTY Session List",
 			BlockType: "error",

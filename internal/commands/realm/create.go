@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
@@ -33,7 +34,7 @@ func Create(db *gorm.DB, currentUser *models.User, args []string) error {
 	var out bytes.Buffer
 	fs.SetOutput(&out)
 
-	if err := fs.Parse(args); err != nil ||
+	if err := cmdhelper.Parse(fs, args); err != nil ||
 		strings.TrimSpace(realmName) == "" ||
 		strings.TrimSpace(bastionHost) == "" ||
 		strings.TrimSpace(allowedFrom) == "" ||

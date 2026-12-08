@@ -86,6 +86,10 @@ func (u *User) CanDo(db *gorm.DB, right string, target string) bool {
 	case "accountSetPassword":
 		return u.IsAdmin()
 
+	// Running sessions
+	case "adminListSessions", "adminKillSession":
+		return u.IsAdmin()
+
 	// Bastion Config
 	case "bastionConfig":
 		return u.IsAdmin()
@@ -129,7 +133,7 @@ func (u *User) CanDo(db *gorm.DB, right string, target string) bool {
 	case "groupListAliases":
 		return u.CanViewGroupInfo(db, target)
 
-	case "groupSetMFA":
+	case "groupSetMFA", "groupManageOwners":
 		if u.IsAdmin() {
 			return true
 		}

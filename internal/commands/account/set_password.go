@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -25,7 +26,7 @@ func SetPassword(db *gorm.DB, currentUser *models.User, log *slog.Logger, args [
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
 
-	if err := fs.Parse(args); err != nil || targetUser == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || targetUser == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title: "Set Account Password MFA", BlockType: "error",
 			Sections: []console.SectionContent{{SubTitle: "Usage", Body: []string{"accountSetPassword --user <username> [--clear]"}}},

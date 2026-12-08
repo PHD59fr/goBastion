@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -20,7 +21,7 @@ func DelIngressKey(db *gorm.DB, user *models.User, args []string) error {
 	fs.StringVar(&keyId, "id", "", "SSH public key ID")
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		if err.Error() == "invalid access ID format" {
 			console.DisplayBlock(console.ContentBlock{
 				Title:     "Delete Ingress Key",
@@ -71,6 +72,10 @@ func DelIngressKey(db *gorm.DB, user *models.User, args []string) error {
 			},
 		})
 		return fmt.Errorf("error deleting ingress key %s: %v", keyId, result.Error)
+	}
+	if result.RowsAffected == 0 {
+		console.ErrorBlock("Delete Ingress Key", "Not Found", "No ingress key of yours has this ID. Nothing was deleted.")
+		return fmt.Errorf("ingress key not found: %s", keyId)
 	}
 	console.DisplayBlock(console.ContentBlock{
 		Title:     "Delete Ingress Key",

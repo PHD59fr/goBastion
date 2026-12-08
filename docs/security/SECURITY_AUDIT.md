@@ -94,8 +94,10 @@ unverified fallback.
 Registration rereads the authenticated actor inside a bounded database
 transaction and refuses authorization changes already visible there. Actor
 monitoring cancels a session on missing, disabled or system account state,
-account authorization or selected database-grant changes, query failure or
-timeout. Cancellation also returns failure when a connector suppresses the
+account authorization or selected database-grant changes and kill requests.
+Query failures and timeouts cancel it once no check has succeeded for five
+seconds, so a revocation made during an outage can be delayed that long.
+Cancellation also returns failure when a connector suppresses the
 cancellation error. Drivers must honor context cancellation. Polling the shared
 database bounds detection but does not make admission and revocation atomic or
 implement cluster-wide session limits. Namespace, seccomp and AppArmor

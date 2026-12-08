@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -23,7 +24,7 @@ func DelMember(db *gorm.DB, currentUser *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(username) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(username) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Remove Member",
 			BlockType: "error",
@@ -84,6 +85,11 @@ func DelMember(db *gorm.DB, currentUser *models.User, args []string) error {
 				Sections:  []console.SectionContent{{SubTitle: "Not Found", Body: []string{fmt.Sprintf("User '%s' is not a member of group '%s'.", username, groupName)}}},
 			})
 			return err
+		}
+
+		if membership.Role == models.GroupRoleOwner && !actor.CanDo(db, "groupManageOwners", groupName) {
+			console.ErrorBlock("Remove Member", "Access Denied", "Only a group owner or an administrator can remove an owner.")
+			return fmt.Errorf("access denied for %s: removing an owner", currentUser.Username)
 		}
 
 		// Prevent removing the last owner

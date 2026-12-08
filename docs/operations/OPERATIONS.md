@@ -121,6 +121,14 @@ Use a dedicated Ed25519 PKCS#8 private signing key and RSA public recipients in 
 
 Encrypted published files use `.gobrec`. `ttyList`/`ttyPlay` support gzip recordings; verify and decrypt encrypted files with `recording-admin` into protected offline storage before playback. A recorder error or cancelled context produces an interrupted-prefix outcome; this does not assert capture completeness. The raw ttyrec spool is still plaintext. Encryption does not protect it or prove the truth of terminal content.
 
+### Alerts and running sessions
+
+`notifier` runs as root when `DISCORD_WEBHOOK_URL` or `ALERT_WEBHOOK_URL` is set, follows `/goBastion.log` plus two small root-only files in `/run/gobastion` fed by the entrypoint (authentication outcomes and failed synchronizations), and posts best-effort alerts. Treat the webhook URL as a secret. `adminKillSession` records a stop request in `active_sessions`; the owning process polls it each second. Binaries of an older version ignore the request.
+
+### Recording retention
+
+Recordings are kept forever unless retention is enabled with `bastionConfig`: set `ttyrec.retention_days`, then `ttyrec.retention_enabled` to `true`. The periodic sync then deletes published recordings (`.ttyrec.gz`, `.ttyrec`, `.gobrec`) and their integrity sidecar once their modification time is older than the delay, and logs `recording_pruned` for each. Spools and staging directories are not touched. Deletion is not secure erasure and does not affect backups or snapshots. The setting is per instance.
+
 Automatic recovery deliberately retains encrypted pending spools and reports that administrative recovery is required, even after policy removal. Stop all writers before inspecting or copying the root-owned spool. Preserve its manifest and partial ciphertext. Recoverable raw material may be sealed offline as a new imported archive; do not label it as the original complete capture. Automatic remote archival is unavailable.
 
 ### Manual offline repair
@@ -171,4 +179,4 @@ See [Observability](OBSERVABILITY.md) for exporter settings, endpoint authentica
 
 ### Local audit collector
 
-`audit-writer` owns `/goBastion.log` as `root:root 0600`. Session processes submit framed JSON over `/run/gobastion-audit/audit.sock` and wait for durable local storage confirmation. The collector attaches kernel peer credentials; application-supplied user names and event fields remain claims by the sender. This does not establish trusted event provenance or remote retention. Routine successful SSH bootstrap timings are Debug diagnostics to avoid serial disk synchronization before the greeting; security and session events retain durable acknowledgment. Collector records use JSON regardless of `LOG_FORMAT`, preserving peer metadata; root direct logging still honors that setting. Syslog remains a separate best-effort destination.
+`audit-writer` owns `/goBastion.log` as `root:root 0600`. Session processes submit framed JSON over `/run/gobastion-audit/audit.sock` and wait for durable local storage confirmation. The collector attaches kernel peer credentials; application-supplied user names and event fields remain claims by the sender. This does not establish trusted event provenance or remote retention. Routine successful SSH bootstrap timings are Debug diagnostics to avoid serial disk synchronization before the greeting; security and session events retain durable acknowledgment. `/goBastion.log` is always JSON, preserving peer metadata. `LOG_FORMAT=human` only renders the container output, dropping identifiers and collector fields there; collect JSON output or the file for analysis. Syslog remains a separate best-effort destination.

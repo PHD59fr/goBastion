@@ -78,6 +78,44 @@ func TestApplyValueUpdatesConfig(t *testing.T) {
 // to build the config tables. A key emitted by ConfigDiff() but attached to no
 // category is silently invisible, both in the interactive TUI and in the
 // non-interactive fallback. The "sync" section used to be such an orphan.
+// A session holds the configuration it loaded at login. Saving one key must not
+// restore the other keys to that copy.
+func TestApplyValueKeepsConcurrentChanges(t *testing.T) {
+	appconfig.ResetForTesting()
+	cfg := appconfig.DefaultConfig()
+	appconfig.SetForTesting(cfg)
+	defer appconfig.ResetForTesting()
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open test DB: %v", err)
+	}
+	if err := db.AutoMigrate(&models.BastionInstance{}); err != nil {
+		t.Fatalf("migrate bastion_instances: %v", err)
+	}
+
+	boot := &appconfig.Bootstrap{InstanceID: "test-instance"}
+	t.Setenv("INSTANCE_ID", "test-instance")
+	appconfig.Load()
+	if err := appconfig.EnsureInstance(db); err != nil {
+		t.Fatalf("ensure instance: %v", err)
+	}
+	_ = boot
+
+	if err := db.Exec("UPDATE bastion_instances SET config = ?", `{"require_mfa":{"enabled":true}}`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := applyValue(db, "splash.enabled", "false"); err != nil {
+		t.Fatal(err)
+	}
+	if err := appconfig.LoadFromDB(db); err != nil {
+		t.Fatal(err)
+	}
+	if got := appconfig.Get(); !got.RequireMFA.Enabled || got.Splash.Enabled {
+		t.Fatalf("require_mfa=%t splash=%t: the other change was lost", got.RequireMFA.Enabled, got.Splash.Enabled)
+	}
+}
+
 func TestConfigDiffKeysAreCategorized(t *testing.T) {
 	appconfig.ResetForTesting()
 	t.Cleanup(appconfig.ResetForTesting)

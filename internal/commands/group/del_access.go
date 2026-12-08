@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -18,14 +19,15 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 	var groupName, accessIDStr string
 	fs.StringVar(&groupName, "group", "", "Group name")
 	fs.StringVar(&accessIDStr, "access", "", "Access ID to remove")
+	fs.StringVar(&accessIDStr, "id", "", "Same as --access")
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || groupName == "" || accessIDStr == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || groupName == "" || accessIDStr == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Group Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelAccess --group <groupName> --access <access_id>"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelAccess --group <groupName> --id <access_id>"}}},
 		})
 		if err != nil {
 			return err

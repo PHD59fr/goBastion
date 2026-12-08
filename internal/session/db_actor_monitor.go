@@ -17,7 +17,28 @@ const (
 	dbActorQueryTimeout = time.Second
 )
 
-var errDBActorRevoked = errors.New("database session authorization revoked")
+var (
+	errDBActorRevoked  = errors.New("database session authorization revoked")
+	errDBTargetChanged = errors.New("database session target authorization changed")
+	// errDBCheckUnavailable replaces resolver diagnostics, which may contain
+	// target configuration.
+	errDBCheckUnavailable = errors.New("database session authorization check unavailable")
+)
+
+// revocationReason gives a fixed label for the audit log: the underlying error
+// may contain target configuration.
+func revocationReason(err, queryErr error) string {
+	switch {
+	case err == nil:
+		return "account disabled"
+	case errors.Is(err, errDBTargetChanged):
+		return "target access changed"
+	case errors.Is(err, errDBActorRevoked):
+		return "account or access revoked"
+	default:
+		return sessionRevocationReason(err, queryErr)
+	}
+}
 
 // dbActorMonitor checks actor state and, for the production supervisor, the
 // selected target grant. Polling shared DB state bounds revocation latency;
@@ -26,6 +47,7 @@ type dbActorMonitor struct {
 	cancel             context.CancelFunc
 	done               chan struct{}
 	revoked            atomic.Bool
+	reason             atomic.Value
 	checkAuthorization func(context.Context, *gorm.DB, models.User) error
 }
 
@@ -65,6 +87,7 @@ func (m *dbActorMonitor) finish(ctx context.Context, sessionErr error) error {
 }
 
 func (m *dbActorMonitor) run(ctx context.Context, db *gorm.DB, actorID uuid.UUID, ticks <-chan time.Time, queryTimeout time.Duration, revoke context.CancelFunc) {
+	grace := newOutageGrace()
 	for {
 		select {
 		case <-ctx.Done():
@@ -73,23 +96,32 @@ func (m *dbActorMonitor) run(ctx context.Context, db *gorm.DB, actorID uuid.UUID
 			queryCtx, cancel := context.WithTimeout(ctx, queryTimeout)
 			var fresh models.User
 			err := db.WithContext(queryCtx).First(&fresh, "id = ?", actorID).Error
-			if err == nil && fresh.Enabled && !fresh.SystemUser && m.checkAuthorization != nil {
-				err = m.checkAuthorization(queryCtx, db, fresh)
+			disabled := err == nil && (!fresh.Enabled || fresh.SystemUser)
+			if err == nil && !disabled {
+				if m.checkAuthorization != nil {
+					err = m.checkAuthorization(queryCtx, db, fresh)
+				}
+				if err == nil {
+					err = queryCtx.Err()
+				}
 			}
-			if err == nil {
-				err = queryCtx.Err()
-			}
+			queryErr := queryCtx.Err()
 			cancel()
 			// Session teardown also cancels pending queries; it is not an
 			// account revocation and must not be logged as one.
 			if ctx.Err() != nil {
 				return
 			}
-			if err != nil || !fresh.Enabled || fresh.SystemUser {
+			if err != nil && grace.tolerates(err) {
+				continue
+			}
+			if err != nil || disabled {
+				m.reason.Store(revocationReason(err, queryErr))
 				m.revoked.Store(true)
 				revoke()
 				return
 			}
+			grace.succeeded()
 		}
 	}
 }

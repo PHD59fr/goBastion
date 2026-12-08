@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"gorm.io/gorm"
 )
@@ -242,4 +243,11 @@ func IsPrivateOrReservedTarget(server string) bool {
 		return false
 	}
 	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+}
+
+// IsValidDatabaseName rejects MySQL/PostgreSQL database names a client would
+// read as something else: an option, or a connection string (psql -d).
+func IsValidDatabaseName(name string) bool {
+	return len(name) <= 128 && !strings.HasPrefix(name, "-") && !strings.Contains(name, "=") &&
+		!strings.Contains(name, "://") && !strings.ContainsFunc(name, unicode.IsControl)
 }

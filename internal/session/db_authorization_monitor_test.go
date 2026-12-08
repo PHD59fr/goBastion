@@ -14,6 +14,7 @@ import (
 )
 
 func TestDBSessionAuthorizationRevokesConcurrentGrantChange(t *testing.T) {
+	withoutOutageGrace(t)
 	for _, change := range []string{"delete", "password rotation", "group membership", "lookup failure"} {
 		t.Run(change, func(t *testing.T) {
 			db, _, actor := actorMonitorFixture(t)
@@ -159,6 +160,7 @@ func TestDBSessionAuthorizationRevalidatesSelectedGrant(t *testing.T) {
 }
 
 func TestDBSessionAuthorizationTimeoutRevokesMonitor(t *testing.T) {
+	withoutOutageGrace(t)
 	db, _, actor := actorMonitorFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

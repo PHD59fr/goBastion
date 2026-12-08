@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/osadapter"
 	"goBastion/internal/utils/console"
@@ -23,7 +24,7 @@ func Delete(db *gorm.DB, adapter osadapter.SystemAdapter, currentUser *models.Us
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	parseErr := fs.Parse(args)
+	parseErr := cmdhelper.Parse(fs, args)
 	if parseErr != nil || strings.TrimSpace(username) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Account Delete",

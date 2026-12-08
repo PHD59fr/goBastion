@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -19,7 +20,7 @@ func Delete(db *gorm.DB, currentUser *models.User, args []string) error {
 	fs.StringVar(&realmName, "realm", "", "Realm name")
 	var out bytes.Buffer
 	fs.SetOutput(&out)
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(realmName) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(realmName) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Realm Delete",
 			BlockType: "error",

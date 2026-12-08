@@ -185,7 +185,7 @@ func TestConnectWrapsDBClientWithTTYRec(t *testing.T) {
 		t.Fatalf("read client log: %v", err)
 	}
 	clientArgsStr := string(clientArgs)
-	for _, want := range []string{"-h", "db.example.internal", "-P", "3306", "-u", "dbuser", "--protocol=tcp", "appdb"} {
+	for _, want := range []string{"-h", "db.example.internal", "-P", "3306", "-u", "dbuser", "--protocol=tcp", "--database=appdb"} {
 		if !strings.Contains(clientArgsStr, want) {
 			t.Fatalf("mariadb client args missing %q, args=%q", want, clientArgsStr)
 		}

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/piv"
@@ -23,7 +24,7 @@ func AddTrustAnchor(db *gorm.DB, currentUser *models.User, args []string) error 
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || name == "" || certFile == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || name == "" || certFile == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Add PIV Trust Anchor",
 			BlockType: "error",

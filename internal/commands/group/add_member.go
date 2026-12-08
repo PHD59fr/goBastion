@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
@@ -23,7 +24,7 @@ func AddMember(db *gorm.DB, currentUser *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(username) == "" || strings.TrimSpace(role) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(groupName) == "" || strings.TrimSpace(username) == "" || strings.TrimSpace(role) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Add Member",
 			BlockType: "error",
@@ -88,6 +89,11 @@ func AddMember(db *gorm.DB, currentUser *models.User, args []string) error {
 			Sections:  []console.SectionContent{{SubTitle: "Invalid Role", Body: []string{"Role must be one of: owner, aclkeeper, gatekeeper, member, guest"}}},
 		})
 		return fmt.Errorf("invalid group role: %s", role)
+	}
+
+	if role == models.GroupRoleOwner && !currentUser.CanDo(db, "groupManageOwners", groupName) {
+		console.ErrorBlock("Add Member", "Access Denied", "Only a group owner or an administrator can add an owner.")
+		return fmt.Errorf("access denied for %s: adding an owner", currentUser.Username)
 	}
 
 	newUG := models.UserGroup{UserID: u.ID, GroupID: g.ID, Role: role}

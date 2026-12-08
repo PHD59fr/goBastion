@@ -159,13 +159,29 @@ func superviseDB(db *gorm.DB, log *slog.Logger, u models.User, args []string) in
 	// The controller is root, so UID-based sync termination alone cannot revoke it.
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
 	defer cancel()
-	monitor := startDBActorMonitor(ctx, db, u.ID, cancel, dbSessionAuthorizationCheck(u, args[0], args[1:], access))
+	startSessionHeartbeat(ctx, db, id, sessionHeartbeatInterval)
+	authorize := dbSessionAuthorizationCheck(u, args[0], args[1:], access)
+	baseline := snapshotActorAuthState(&u)
+	monitor := startDBActorMonitor(ctx, db, u.ID, cancel, func(ctx context.Context, db *gorm.DB, fresh models.User) error {
+		// Decide on the account already read before querying anything else.
+		if baseline.revokedAgainst(fresh) {
+			return errDBActorRevoked
+		}
+		if err := checkKillRequest(ctx, db, id); err != nil {
+			return err
+		}
+		return authorize(ctx, db, fresh)
+	})
 	defer monitor.stop()
 	sessionLog := log.With("target", access.Host, "access_source", access.Source)
 	sessionLog.Info("db_session_start")
 	err = connectDB(ctx, db, u, access)
 	err = monitor.finish(ctx, err)
-	sessionLog.Info("db_session_end", "error", err, "revoked", monitor.revoked.Load())
+	reason, _ := monitor.reason.Load().(string)
+	sessionLog.Info("db_session_end", "error", err, "revoked", monitor.revoked.Load(), "reason", reason)
+	if reason != "" {
+		fmt.Fprintln(os.Stderr, "⛔ Database session closed:", reason)
+	}
 	if err != nil {
 		return 1
 	}

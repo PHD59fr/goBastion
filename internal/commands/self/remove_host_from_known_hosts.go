@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
@@ -40,7 +41,7 @@ func removeHostFromKnownHosts(db *gorm.DB, u *models.User, args []string, replac
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(hostname) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(hostname) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     title,
 			BlockType: "error",
@@ -87,7 +88,10 @@ func removeHostFromKnownHosts(db *gorm.DB, u *models.User, args []string, replac
 				{SubTitle: "Not Found", Body: []string{fmt.Sprintf("Host '%s' was not found in known hosts.", hostname)}},
 			},
 		})
-		return nil
+		if replace {
+			return nil
+		}
+		return fmt.Errorf("known host not found: %s", hostname)
 	}
 
 	if err := db.Where("id IN ?", toDelete).Delete(&models.KnownHostsEntry{}).Error; err != nil {

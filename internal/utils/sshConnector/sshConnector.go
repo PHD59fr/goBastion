@@ -549,6 +549,7 @@ func CheckAndUpdateHostKey(db *gorm.DB, user models.User, server string, port in
 	}
 
 	if changed {
+		slog.Warn("host_key_changed", slog.String("user", user.Username), slog.String("target_host", server), slog.Int64("target_port", port))
 		return fmt.Errorf(
 			"WARNING: Host key verification failed for %s!\n"+
 				"The remote host key has changed since the last connection.\n"+

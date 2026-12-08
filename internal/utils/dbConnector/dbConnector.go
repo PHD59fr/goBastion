@@ -138,6 +138,10 @@ func ConnectContext(ctx context.Context, db *gorm.DB, user models.User, access m
 		access.Database = database
 	}
 
+	if access.Protocol != "redis" && !validation.IsValidDatabaseName(access.Database) {
+		return fmt.Errorf("invalid database name %q", access.Database)
+	}
+
 	clientArgs := buildClientArgs(access)
 	sandbox, cleanup, err := sandboxCommand(runCtx, access.Host, access.Port, clientBin, clientArgs, brokerEnv(access))
 	if err != nil {
@@ -364,6 +368,18 @@ func connectionMessage(user models.User, access models.DBAccessRight) string {
 // ResolveTarget finds a matching DBAccessRight for the given target.
 // Supports: host, user@host, host:port, host:port:protocol, alias
 // Flags: --mysql, --pg, --redis, --dbname <name>
+// ErrNoAccess matches resolution failures decided by the access policy, as
+// opposed to failures to read it.
+var ErrNoAccess = errors.New("no usable database access")
+
+type noAccessError struct{ error }
+
+func (noAccessError) Is(target error) bool { return target == ErrNoAccess }
+
+func noAccess(format string, args ...any) error {
+	return noAccessError{fmt.Errorf(format, args...)}
+}
+
 // Disambiguates when multiple matches exist.
 func ResolveTarget(db *gorm.DB, user models.User, target string, extraArgs ...string) (models.DBAccessRight, error) {
 	access, _, err := ResolveTargetDetailed(db, user, target, extraArgs...)
@@ -416,7 +432,7 @@ func ResolveTargetDetailed(db *gorm.DB, user models.User, target string, extraAr
 	}
 
 	if host == "" {
-		return models.DBAccessRight{}, details, fmt.Errorf("no database access found for '%s'", target)
+		return models.DBAccessRight{}, details, noAccess("no database access found for '%s'", target)
 	}
 
 	accesses, err := dbAccessFilter(db, user, host, port, protocol)
@@ -424,7 +440,7 @@ func ResolveTargetDetailed(db *gorm.DB, user models.User, target string, extraAr
 		return models.DBAccessRight{}, details, err
 	}
 	if len(accesses) == 0 {
-		return models.DBAccessRight{}, details, fmt.Errorf("no database access found for '%s'", target)
+		return models.DBAccessRight{}, details, noAccess("no database access found for '%s'", target)
 	}
 
 	// Filter by database name if specified
@@ -436,7 +452,7 @@ func ResolveTargetDetailed(db *gorm.DB, user models.User, target string, extraAr
 			}
 		}
 		if len(filtered) == 0 {
-			return models.DBAccessRight{}, details, fmt.Errorf("no database '%s' found on '%s'", database, target)
+			return models.DBAccessRight{}, details, noAccess("no database '%s' found on '%s'", database, target)
 		}
 		accesses = filtered
 	}
@@ -450,7 +466,7 @@ func ResolveTargetDetailed(db *gorm.DB, user models.User, target string, extraAr
 			}
 		}
 		if len(filtered) == 0 {
-			return models.DBAccessRight{}, details, fmt.Errorf("no database access with user '%s' on '%s'", dbUser, target)
+			return models.DBAccessRight{}, details, noAccess("no database access with user '%s' on '%s'", dbUser, target)
 		}
 		accesses = filtered
 	}
@@ -466,7 +482,7 @@ func ResolveTargetDetailed(db *gorm.DB, user models.User, target string, extraAr
 	}
 
 	// Multiple matches remain — disambiguate
-	return models.DBAccessRight{}, details, disambiguateDBAccess(target, accesses, protocol, dbUser, database)
+	return models.DBAccessRight{}, details, noAccessError{disambiguateDBAccess(target, accesses, protocol, dbUser, database)}
 }
 
 func shouldResolveDBAliasFirst(target string) bool {
@@ -638,11 +654,15 @@ func resolveDBAlias(db *gorm.DB, user models.User, target string) (models.Databa
 	if err := db.Where("LOWER(resolve_from) = ? AND user_id = ? AND deleted_at IS NULL",
 		strings.ToLower(target), user.ID).First(&alias).Error; err == nil {
 		return alias, nil
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return models.DatabaseAlias{}, fmt.Errorf("read personal database alias: %w", err)
 	}
 
 	// Tier 2: group aliases
 	var userGroupIDs []uuid.UUID
-	db.Model(&models.UserGroup{}).Scopes(models.ActiveGroup).Where("user_id = ?", user.ID).Pluck("group_id", &userGroupIDs)
+	if err := db.Model(&models.UserGroup{}).Scopes(models.ActiveGroup).Where("user_id = ?", user.ID).Pluck("group_id", &userGroupIDs).Error; err != nil {
+		return models.DatabaseAlias{}, fmt.Errorf("read database alias groups: %w", err)
+	}
 	if len(userGroupIDs) > 0 {
 		var aliases []models.DatabaseAlias
 		if err := db.Scopes(models.ActiveGroup).Preload("Group").Where("group_id IN (?) AND deleted_at IS NULL",
@@ -678,7 +698,7 @@ func resolveDBAlias(db *gorm.DB, user models.User, target string) (models.Databa
 				}
 			}
 			sort.Strings(groups)
-			return models.DatabaseAlias{}, fmt.Errorf("database alias '%s' is ambiguous across groups: %s; use <group>-%s", target, strings.Join(groups, ", "), target)
+			return models.DatabaseAlias{}, noAccess("database alias '%s' is ambiguous across groups: %s; use <group>-%s", target, strings.Join(groups, ", "), target)
 		}
 	}
 
@@ -884,7 +904,7 @@ func buildGroupDBAccessRight(db *gorm.DB, a models.GroupDBAccess) (models.DBAcce
 
 func buildGuestDBAccessRight(a models.GroupGuestDBAccess) (models.DBAccessRight, error) {
 	if a.Group.ID == uuid.Nil || a.Group.DeletedAt.Valid {
-		return models.DBAccessRight{}, fmt.Errorf("guest database access group is no longer available")
+		return models.DBAccessRight{}, noAccess("guest database access group is no longer available")
 	}
 	password, err := cryptokey.DecryptOrPassThrough(a.Password)
 	if err != nil {
@@ -913,7 +933,7 @@ func buildClientArgs(access models.DBAccessRight) []string {
 			"--protocol=tcp",
 		)
 		if access.Database != "" {
-			args = append(args, access.Database)
+			args = append(args, "--database="+access.Database)
 		}
 
 	case "postgres":

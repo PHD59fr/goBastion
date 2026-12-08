@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -20,14 +21,15 @@ func DelGuestAccess(db *gorm.DB, currentUser *models.User, args []string) error 
 	fs.StringVar(&groupName, "group", "", "Group name")
 	fs.StringVar(&account, "account", "", "Username whose guest access to remove")
 	fs.StringVar(&grantIDStr, "grant", "", "Grant ID to remove (from groupListGuestAccesses)")
+	fs.StringVar(&grantIDStr, "id", "", "Same as --grant")
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || groupName == "" || account == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || groupName == "" || account == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Guest Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelGuestAccess --group <group> --account <user> [--grant <grant_id>]"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelGuestAccess --group <group> --account <user> [--id <grant_id>]"}}},
 		})
 		if err != nil {
 			return err

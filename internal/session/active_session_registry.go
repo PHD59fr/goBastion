@@ -2,25 +2,25 @@ package session
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
-	"strings"
-	"syscall"
 	"time"
 
 	"goBastion/internal/config"
 	"goBastion/internal/models"
+	"goBastion/internal/sessionlive"
 
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 )
 
 const (
-	activeSessionAdmissionTimeout = 3 * time.Second
-	activeSessionCleanupTimeout   = 2 * time.Second
+	activeSessionAdmissionTimeout  = 3 * time.Second
+	activeSessionCleanupTimeout    = 2 * time.Second
+	activeSessionAdmissionAttempts = 6
 )
 
 var errSessionLimitReached = errors.New("maximum concurrent sessions reached")
@@ -47,7 +47,7 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 
 	ctx, cancel := context.WithTimeout(context.Background(), activeSessionAdmissionTimeout)
 	defer cancel()
-	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	admit := func(tx *gorm.DB) error {
 		if err := ctx.Err(); err != nil {
 			return errors.New("session admission timed out")
 		}
@@ -55,7 +55,7 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 		// since those checks before touching the registry or admitting a session.
 		var fresh models.User
 		if err := tx.First(&fresh, "id = ?", currentUser.ID).Error; err != nil {
-			return errors.New("session actor unavailable")
+			return fmt.Errorf("session actor unavailable: %w", err)
 		}
 		if fresh.Username != currentUser.Username || actor.revokedAgainst(fresh) {
 			return errors.New("session actor authorization changed")
@@ -64,7 +64,7 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 			return errors.New("session admission timed out")
 		}
 		if err := cleanupStaleActiveSessions(tx, instanceID); err != nil {
-			return errors.New("session registry unavailable")
+			return fmt.Errorf("session registry unavailable: %w", err)
 		}
 
 		if limit > 0 {
@@ -72,7 +72,7 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 			if err := tx.Model(&models.ActiveSession{}).
 				Where("instance_id = ?", instanceID).
 				Count(&activeCount).Error; err != nil {
-				return errors.New("session registry unavailable")
+				return fmt.Errorf("session registry unavailable: %w", err)
 			}
 			if activeCount >= int64(limit) {
 				return fmt.Errorf("%w on instance %s", errSessionLimitReached, instanceID)
@@ -82,13 +82,16 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 			return errors.New("session admission timed out")
 		}
 		if err := tx.Create(&record).Error; err != nil {
-			return errors.New("session registry unavailable")
+			return fmt.Errorf("session registry unavailable: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
 			return errors.New("session admission timed out")
 		}
 		return nil
-	}, &sql.TxOptions{Isolation: sql.LevelSerializable}); err != nil {
+	}
+	if err := retryAdmission(ctx, func() error {
+		return db.WithContext(ctx).Transaction(admit, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	}); err != nil {
 		if errors.Is(err, errSessionLimitReached) {
 			return nil, err
 		}
@@ -98,6 +101,36 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 	return func() {
 		releaseActiveSession(db, sessionID, activeSessionCleanupTimeout)
 	}, nil
+}
+
+// retryAdmission replays a serializable transaction that the engine rolled back
+// because of a concurrent admission. Every other failure is final.
+func retryAdmission(ctx context.Context, transaction func() error) error {
+	var err error
+	for attempt := 1; ; attempt++ {
+		if err = transaction(); err == nil || attempt == activeSessionAdmissionAttempts || !isTransactionConflict(err) {
+			return err
+		}
+		// Spread simultaneous logins; this delay has no security role.
+		jitter := time.Duration(time.Now().UnixNano() % int64(20*time.Millisecond))
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(attempt)*10*time.Millisecond + jitter):
+		}
+	}
+}
+
+func isTransactionConflict(err error) bool {
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) {
+		return mysqlErr.Number == 1213 || mysqlErr.Number == 1205
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "40001" || pgErr.Code == "40P01"
+	}
+	return false
 }
 
 // releaseActiveSession must not hold a finished session open while waiting for
@@ -117,91 +150,9 @@ func releaseActiveSession(db *gorm.DB, sessionID string, timeout time.Duration) 
 	}
 }
 
-func cleanupStaleActiveSessions(db *gorm.DB, instanceID string) error {
-	var sessions []models.ActiveSession
-	if err := db.Where("instance_id = ?", instanceID).Find(&sessions).Error; err != nil {
-		return err
-	}
-	for _, session := range sessions {
-		if activeSessionProcessAlive(session) {
-			continue
-		}
-		if err := db.Where("session_id = ?", session.SessionID).Delete(&models.ActiveSession{}).Error; err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func activeSessionProcessAlive(session models.ActiveSession) bool {
-	if !processAlive(session.PID) {
-		return false
-	}
-	// Upgrades cannot infer the original process identity for an existing row.
-	// Keep a live legacy PID rather than dropping a potentially active session.
-	if session.ProcessIdentity == "" {
-		return true
-	}
-	identity, err := processIdentity(session.PID)
-	// A procfs restriction must not cause an active session to disappear from
-	// admission accounting. The process may also have exited during the read.
-	if err != nil {
-		return processAlive(session.PID)
-	}
-	return identity == session.ProcessIdentity
-}
-
-// processIdentity uses the kernel start counter, boot ID and current PID
-// namespace. A recycled PID, host reboot or container PID namespace change
-// therefore cannot make a new process inherit an old session registration.
-func processIdentity(pid int) (string, error) {
-	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return "", err
-	}
-	start, err := processStartCounter(string(stat))
-	if err != nil {
-		return "", err
-	}
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	if err != nil {
-		return "", err
-	}
-	namespace, err := os.Readlink("/proc/self/ns/pid")
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(string(boot)) == "" || namespace == "" {
-		return "", errors.New("missing kernel process identity")
-	}
-	digest := sha256.Sum256([]byte(strings.TrimSpace(string(boot)) + "\x00" + namespace + "\x00" + start))
-	return fmt.Sprintf("v1:%x", digest), nil
-}
-
-func processStartCounter(stat string) (string, error) {
-	// comm is parenthesized and may itself contain spaces and parentheses.
-	end := strings.LastIndex(stat, ")")
-	if end < 0 {
-		return "", errors.New("invalid process stat")
-	}
-	fields := strings.Fields(stat[end+1:])
-	// starttime is field 22; fields begins at field 3 (state).
-	if len(fields) <= 19 {
-		return "", errors.New("incomplete process stat")
-	}
-	if _, err := strconv.ParseUint(fields[19], 10, 64); err != nil {
-		return "", errors.New("invalid process start counter")
-	}
-	return fields[19], nil
-}
-
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	if err == nil {
-		return true
-	}
-	return errors.Is(err, syscall.EPERM)
-}
+var (
+	cleanupStaleActiveSessions = sessionlive.CleanupStale
+	activeSessionProcessAlive  = sessionlive.Alive
+	processIdentity            = sessionlive.ProcessIdentity
+	processStartCounter        = sessionlive.StartCounter
+)

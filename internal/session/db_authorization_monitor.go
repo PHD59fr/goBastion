@@ -24,10 +24,17 @@ func dbSessionAuthorizationCheck(initial models.User, target string, args []stri
 		resolved, _, err := dbConnector.ResolveTargetDetailed(db.WithContext(ctx), fresh, target, requestArgs...)
 		if err != nil {
 			// Do not expose resolver diagnostics containing target configuration.
-			return errDBActorRevoked
+			switch {
+			case errors.Is(err, dbConnector.ErrNoAccess) || errors.Is(err, gorm.ErrRecordNotFound):
+				return errDBActorRevoked
+			case ctx.Err() != nil:
+				return ctx.Err()
+			default:
+				return errDBCheckUnavailable
+			}
 		}
 		if resolved != admitted {
-			return errors.New("database session target authorization changed")
+			return errDBTargetChanged
 		}
 		return ctx.Err()
 	}

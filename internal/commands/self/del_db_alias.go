@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
@@ -19,7 +20,7 @@ func DelDBAlias(db *gorm.DB, user *models.User, args []string) error {
 	fs := flag.NewFlagSet("selfDelDBAlias", flag.ContinueOnError)
 	var aliasID string
 	fs.StringVar(&aliasID, "id", "", "Alias ID")
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Personal DB Alias",
 			BlockType: "error",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -24,7 +25,7 @@ func SetMFA(db *gorm.DB, currentUser *models.User, log *slog.Logger, args []stri
 	var buf bytes.Buffer
 	fs.SetOutput(&buf)
 
-	if err := fs.Parse(args); err != nil || groupName == "" || (!required && !optional) || (required && optional) {
+	if err := cmdhelper.Parse(fs, args); err != nil || groupName == "" || (!required && !optional) || (required && optional) {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Group Set MFA",
 			BlockType: "error",

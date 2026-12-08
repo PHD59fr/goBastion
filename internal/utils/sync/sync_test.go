@@ -84,7 +84,7 @@ func TestEnforceReportsHostKeyAndPrivilegeReconciliationFailures(t *testing.T) {
 				adapter.ErrUpdateSudoers = errors.New("privileged helper refused update")
 			}
 			var logs bytes.Buffer
-			if err := New(database, adapter, *slog.New(slog.NewJSONHandler(&logs, nil))).EnforceFromDB(); err == nil {
+			if err := New(database, adapter, *slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))).EnforceFromDB(); err == nil {
 				t.Fatal("unsafe partial synchronization reported success")
 			}
 			if strings.Contains(logs.String(), `"msg":"sync_complete"`) {

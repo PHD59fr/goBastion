@@ -73,7 +73,7 @@ func DisableTOTP(db *gorm.DB, user *models.User, log *slog.Logger) error {
 		Title:     "Disable TOTP",
 		BlockType: "success",
 		Sections: []console.SectionContent{
-			{SubTitle: "Success", Body: []string{"TOTP has been disabled for your account."}},
+			{SubTitle: "Success", Body: []string{"TOTP has been disabled for your account.", "This session will now close; reconnect to continue."}},
 		},
 	})
 	return nil

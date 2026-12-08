@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -23,7 +24,7 @@ func Expire(db *gorm.DB, currentUser *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Account Expire",
 			BlockType: "error",
@@ -89,7 +90,7 @@ func Expire(db *gorm.DB, currentUser *models.User, args []string) error {
 		}
 		// The epoch persists across a later re-enable. A session polling from
 		// another node still observes the intervening revocation.
-		result := tx.Model(&fresh).Where("enabled = ? AND revocation_epoch < ?", true, math.MaxInt64).Updates(map[string]any{
+		result := tx.Model(&fresh).Where("enabled = ? AND revocation_epoch < ?", true, int64(math.MaxInt64)).Updates(map[string]any{
 			"enabled":          false,
 			"revocation_epoch": gorm.Expr("revocation_epoch + 1"),
 		})

@@ -21,6 +21,7 @@ func TestSessionActorMonitorLateSuccessfulQueryCannotBypassDeadline(t *testing.T
 	const helperEnv = "GOB_TEST_LATE_SESSION_ACTOR_QUERY"
 	const completedMarker = "healthy actor lookup completed after deadline"
 	if os.Getenv(helperEnv) == "1" {
+		databaseOutageGrace = 0
 		db, _, actor := actorMonitorFixture(t)
 		completed := make(chan struct{})
 		if err := db.Callback().Query().After("gorm:query").Register("test:session_actor_late_query", func(tx *gorm.DB) {

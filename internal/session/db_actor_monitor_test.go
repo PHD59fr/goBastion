@@ -133,6 +133,7 @@ func TestDBActorMonitorRevokesInvalidActor(t *testing.T) {
 }
 
 func TestDBActorMonitorQueryFailureRevokesSession(t *testing.T) {
+	withoutOutageGrace(t)
 	db, pool, actor := actorMonitorFixture(t)
 	if err := pool.Close(); err != nil {
 		t.Fatal(err)
@@ -173,6 +174,7 @@ func awaitActorMonitorQueryWait(t *testing.T, pool *sql.DB) {
 }
 
 func TestDBActorMonitorQueryTimeoutRevokesSession(t *testing.T) {
+	withoutOutageGrace(t)
 	db, pool, actor := actorMonitorFixture(t)
 	held := holdActorMonitorConnection(t, pool)
 	monitor, ticks, sessionCtx := testDBActorMonitor(t, context.Background(), db, actor, 75*time.Millisecond)
@@ -191,6 +193,7 @@ func TestDBActorMonitorQueryTimeoutRevokesSession(t *testing.T) {
 }
 
 func TestDBActorMonitorLateSuccessfulQueryCannotBypassDeadline(t *testing.T) {
+	withoutOutageGrace(t)
 	db, _, actor := actorMonitorFixture(t)
 	completed := make(chan error, 1)
 	release := make(chan struct{})

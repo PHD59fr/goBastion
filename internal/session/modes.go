@@ -631,6 +631,16 @@ func runInteractiveMode(db *gorm.DB, currentUser *models.User, log *slog.Logger,
 		idleMu.Unlock()
 	}()
 
+	hangup := newHangupWatcher(func() {
+		log.Info("session_end", slog.String("user", currentUser.Username), slog.String("reason", "hangup"))
+		if forceRelease != nil {
+			forceRelease()
+		}
+		_ = telemetry.ShutdownDefault(context.Background())
+		os.Exit(0)
+	}, hangupCommandGrace)
+	defer hangup.watch()()
+
 	opts := []prompt.Option{
 		prompt.OptionPrefix(currentUser.Username + "@" + bastionName + ":" + promptSymbol),
 		prompt.OptionPrefixTextColor(prompt.DarkGreen),
@@ -649,42 +659,44 @@ func runInteractiveMode(db *gorm.DB, currentUser *models.User, log *slog.Logger,
 
 	p := prompt.New(
 		func(in string) {
-			showCompletions = false
-			tokens, err := parseCommandLine(in)
-			if err != nil {
-				fmt.Printf("Invalid command line: %v\n", err)
-				return
-			}
-			if len(tokens) == 0 {
-				return
-			}
-			if tokens[0] == "ttyPlay" {
-				stopIdle()
-			}
-			// Strip JSON flags from the whole token slice; the resulting
-			// `filtered` slice is the real command and its arguments — it is
-			// also used in the "else" branch so that a JSON flag can never
-			// leak into the routed command name.
-			mode, filtered := parseOshJSONMode(tokens)
-			if len(filtered) == 0 {
-				return
-			}
-			if mode != oshJSONDisabled {
-				err = executeCommandJSONAware(db, currentUser, log, filtered[0], filtered[1:])
-			} else {
-				err = executeCommand(db, currentUser, log, filtered[0], filtered[1:])
-			}
-			if errors.Is(err, errSessionExit) {
-				shouldExit.Store(true)
-				return
-			}
-			resetIdle()
+			hangup.command(func() {
+				showCompletions = false
+				tokens, err := parseCommandLine(in)
+				if err != nil {
+					fmt.Printf("Invalid command line: %v\n", err)
+					return
+				}
+				if len(tokens) == 0 {
+					return
+				}
+				if tokens[0] == "ttyPlay" {
+					stopIdle()
+				}
+				// Strip JSON flags from the whole token slice; the resulting
+				// `filtered` slice is the real command and its arguments — it is
+				// also used in the "else" branch so that a JSON flag can never
+				// leak into the routed command name.
+				mode, filtered := parseOshJSONMode(tokens)
+				if len(filtered) == 0 {
+					return
+				}
+				if mode != oshJSONDisabled {
+					err = executeCommandJSONAware(db, currentUser, log, filtered[0], filtered[1:])
+				} else {
+					err = executeCommand(db, currentUser, log, filtered[0], filtered[1:])
+				}
+				if errors.Is(err, errSessionExit) {
+					shouldExit.Store(true)
+					return
+				}
+				resetIdle()
+			})
 		},
 		wrappedCompleter,
 		opts...,
 	)
 	p.Run()
-	log.Info("session_end", slog.String("user", currentUser.Username), slog.String("reason", "disconnect"))
+	log.Info("session_end", slog.String("user", currentUser.Username), slog.String("reason", "exit"))
 }
 
 var (
@@ -939,10 +951,6 @@ func checkMFA(db *gorm.DB, user *models.User, log *slog.Logger) bool {
 			return false
 		}
 		log.Info("mfa_success", slog.String("event", "mfa_password"), slog.String("user", user.Username), slog.String("from", ip))
-	} else {
-		// Dummy bcrypt comparison to normalize timing regardless of whether
-		// password MFA is configured, preventing timing side-channel disclosure.
-		_ = bcrypt.CompareHashAndPassword([]byte("$2a$10$abcdefghijklmnopqrstuuXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"), []byte("x"))
 	}
 
 	// TOTP check

@@ -265,7 +265,7 @@ groupAddGuestAccess --group infra --account bob --host web01 --user root --port 
 groupListGuestAccesses --group infra --account bob
 
 # 5. Remove bob's access to db01
-groupDelGuestAccess --group infra --account bob --grant <grant_id>
+groupDelGuestAccess --group infra --account bob --id <grant_id>
 ```
 
 > **Key difference from members:** Members can connect to ALL servers in the group. Guests can only connect to servers explicitly listed in their grants.
@@ -290,7 +290,9 @@ Once TOTP is enabled, the bastion prompts for a 6-digit code at interactive and 
 
 Each accepted TOTP time step is consumed in the shared database, so that step cannot authenticate again for the account. Password and TOTP prompts share a per-account attempt budget over 60 seconds; successful verification refunds its reservation. A database error denies the challenge.
 
-Global mandatory MFA permits only the explicit command `-osh selfSetupTOTP` for an unenrolled account, after checking the independent password factor if configured. After enrollment, reconnect normally. Account status, role and OSH restrictions are reloaded after authentication; changes to authentication factors require a fresh connection.
+Global mandatory MFA permits only the explicit command `-osh selfSetupTOTP` for an unenrolled account, after checking the independent password factor if configured. After enrollment, reconnect normally. Account status, role and OSH restrictions are reloaded after authentication; changes to authentication factors require a fresh connection: a session that changes its own factor is closed.
+
+MySQL and PostgreSQL database names given with `--database` cannot start with `-` or contain `=`, `://` or control characters.
 
 #### Backup Codes
 
@@ -335,6 +337,11 @@ are retained in a private `0700` directory under the configured ttyrec directory
 The `ssh_recording_retained` error event reports the recovery path. Successful
 publication removes the temporary directory. Disconnect signals stop the remote
 session first; goBastion then finishes compression and publication before exiting.
+
+Published recordings are kept forever by default. To purge them, set
+`ttyrec.retention_days` with `bastionConfig`, then `ttyrec.retention_enabled` to
+`true`; the periodic sync deletes older recordings at most once a day (and after a
+restart) and logs `recording_pruned`.
 
 Recording storage uses an isolated layout: root:gobastion `0751` for the archive
 root, `account:gobastion-auditors 02750` for account/server directories, and
@@ -557,7 +564,7 @@ opens only after upstream certificate verification and authentication succeed.
 
 Each client runs in a separate NsJail filesystem, PID, IPC, user and network namespace. The root filesystem is read-only; the temporary home and `/tmp` are private writable mounts. Procfs is absent, and the client has no Linux capabilities. Clients cannot see the bastion database, SSH keys, bootstrap secrets, sudo helpers, control sockets or other sessions. A shell opened by a DB client remains confined. A private broker can open at most 128 connections per session, all to the IP/port pinned when the session starts; reconnecting to another host is not allowed. Original hostnames and numeric IPv4/IPv6 addresses are retained for TLS validation.
 
-Recordings stay outside the sandbox. The supervisor checks account authorization and the selected target grant every second, with a one-second query deadline. Query errors/timeouts cancel the connector and return failure even if it suppresses cancellation; duration expiry also stops the sandbox. Database drivers must honor context cancellation. `session.idle_timeout` also applies to DB sessions, with or without recording: terminal input/output and DB traffic reset the inactivity timer. An idle timeout stops the sandbox and preserves the recording collected so far. The root supervisor handles the DB session registry. Existing installations require the additive schema migration before upgraded sessions start.
+Recordings stay outside the sandbox. The supervisor checks account authorization and the selected target grant every second, with a one-second query deadline. A revocation read from the database (account, grant or kill request) stops the session at once; query errors and timeouts stop it once no check has succeeded for five seconds. Either way the connector is cancelled and returns failure even if it suppresses cancellation. Duration expiry also stops the sandbox. Database drivers must honor context cancellation. `session.idle_timeout` also applies to DB sessions, with or without recording: terminal input/output and DB traffic reset the inactivity timer. An idle timeout stops the sandbox and preserves the recording collected so far. The root supervisor handles the DB session registry. Existing installations require the additive schema migration before upgraded sessions start.
 
 If compression or publication fails, a nonempty DB recording is retained in its
 private `0700` spool directory. The `db_recording_retained` error event reports
@@ -873,6 +880,19 @@ Behavior:
 
 ---
 
+### 🧯 **Running Sessions (admin)**
+
+| Command | Description |
+|---------|-------------|
+| `adminListSessions [--user <name>]` | List running sessions on every instance sharing the database. |
+| `adminKillSession --id <id> \| --user <name>` | Stop one session (ID or 8+ character prefix) or all of a user's sessions, within a few seconds. |
+
+Stopping a session does not block the account: use `accountExpire` for that.
+Listing forgets dead sessions of the local instance. A session of another instance
+without a recent heartbeat is flagged: that instance may be down.
+
+---
+
 ### 🔒 **Restricted Command Grants**
 
 Restricted commands (such as `realmCreate`, `pivAddTrustAnchor`) normally require admin or superowner privileges. Admins can delegate individual restricted commands to specific non-admin users using grants.
@@ -1016,8 +1036,8 @@ The following commands require admin or superowner by default, but can be grante
 | `groupDelGuestDBAccess`  | ✅    | ✅        | ✅         |        |       |
 | `groupListGuestAccesses` | ✅    | ✅        | ✅         | ✅     | ✅¹ |
 | `groupListGuestDBAccesses` | ✅  | ✅        | ✅         | ✅     | ✅¹ |
-| `groupAddMember`         | ✅    | ✅        |            |        |       |
-| `groupDelMember`         | ✅    | ✅        |            |        |       |
+| `groupAddMember`         | ✅    | ✅⁴       |            |        |       |
+| `groupDelMember`         | ✅    | ✅⁴       |            |        |       |
 | `groupGenerateEgressKey` | ✅    |           |            |        |       |
 | `groupAddAlias`          | ✅    | ✅        | ✅         |        |       |
 | `groupDelAlias`          | ✅    | ✅        | ✅         |        |       |
@@ -1031,7 +1051,7 @@ The following commands require admin or superowner by default, but can be grante
 | `groupListDBAliases`     | ✅    | ✅        | ✅         | ✅     | ✅² |
 | `groupListEgressKeys`    | ✅    | ✅        | ✅         | ✅     | ✅³ |
 
-¹ Own grants only. ² Subject to `security.group_visibility.mode`. ³ Subject to `security.egress_key_visibility.mode`.
+¹ Own grants only. ² Subject to `security.group_visibility.mode`. ³ Subject to `security.egress_key_visibility.mode`. ⁴ Not for the `owner` role: only owners, superowners and administrators add or remove an owner.
 
 ### 👤 **Self Permissions**
 
@@ -1107,15 +1127,17 @@ The same explicit disambiguation rule applies to database aliases when multiple 
    docker build --build-arg UPX_MODE=off -t gobastion .
    ```
 
-   `cold` compresses only `secret-migrate`, `observability`, and
-   `recording-admin`; `all` also compresses `goBastion` and `db-worker`.
-   UPX reduces the uncompressed image size, but registry layers are already
-   compressed, so the download-size reduction is smaller. It also adds startup
-   decompression latency and removes the Go build metadata used by
-   `go version -m` and Go-binary SBOM catalogers. With `all`, `goBastion` and
-   `db-worker` pay that decompression cost on every SSH authentication and
+   `cold` compresses only `secret-migrate`, `observability`,
+   `recording-admin`, `audit-writer` and `notifier`. `all` (`upx -9`) also compresses
+   `goBastion` and `db-worker`. `light` compresses the same binaries with LZMA,
+   which is smaller but starts much more slowly. UPX reduces the uncompressed
+   image size, but registry layers are already compressed, so the
+   download-size reduction is smaller. It also adds startup decompression
+   latency and removes the Go build metadata used by `go version -m` and
+   Go-binary SBOM catalogers. With `all` or `light`, `goBastion` and
+   `db-worker` pay the decompression cost on every SSH authentication and
    database session startup. `make docker` uses `all` by default; override it
-   with `UPX_MODE=off` or `UPX_MODE=cold`.
+   with `UPX_MODE=off` or `UPX_MODE=cold`, or run `make docker-light`.
 
    Build the legacy full image target (compatibility alias):
 
@@ -1220,7 +1242,36 @@ Then add `--security-opt apparmor=gobastion-db` to the container command. The pr
 | `EGRESS_ENC_KEY_ID` | `default` | Active key identifier authenticated in v2 ciphertext. |
 | `EGRESS_ENC_KEYS` | `{}` | JSON map of historical key IDs to canonical base64 AES-128/192/256 keys for decrypt-only use. Prefer `EGRESS_ENC_KEYS_FILE`. |
 | `INSTANCE_ID`   | *(hostname)* | Unique identifier for this bastion instance. Used to distinguish master/slave instances and to store per-instance config in the database. Falls back to hostname, then to `"master"` if unset. |
-| `LOG_FORMAT`    | `json`   | Log output format: `json` (structured JSON, compatible with log aggregators) or `plain` (human-readable text for local debugging). |
+| `LOG_FORMAT`    | `json`   | Container output (`docker logs`): `json` (structured GELF-style lines for log platforms) or `human` (one readable line per event; `plain` is an alias). `/goBastion.log` is always JSON. Timestamps are UTC. |
+
+### 🔔 Alerts (Discord or webhook)
+
+Create a webhook in Discord (channel settings, Integrations, Webhooks) and pass
+its URL to the container:
+
+```sh
+docker run -e DISCORD_WEBHOOK_URL='https://discord.com/api/webhooks/...' ...
+docker exec goBastion /app/notifier --test
+```
+
+| Variable | Description |
+|----------|-------------|
+| `DISCORD_WEBHOOK_URL` | Discord webhook. `DISCORD_WEBHOOK_URL_FILE` reads it from a secret file. |
+| `ALERT_WEBHOOK_URL` | Any other HTTPS endpoint, receiving JSON with `event`, `instance`, `message`, `text` and `time`. `_FILE` variant too. |
+| `ALERT_EVENTS` | Comma-separated rules; all by default. |
+
+| Rule | Raised when |
+|------|-------------|
+| `root_login` | An SSH connection or SFTP proxy session selects an access to `root` (once per minute per user and host). Raw TCP tunnels (including ProxyJump) and database sessions are not covered. |
+| `auth_failures` | 10 failed connections or MFA attempts from one source within 10 minutes. Keys rejected before an accepted one do not count. |
+| `host_key_changed` | The bastion rescans a target and its key differs. A change inside `host_key_ttl` is refused by `ssh` itself and raises nothing. |
+| `sync_failed` | Database synchronization fails (once per 30 minutes). |
+| `session_kill` | An administrator stops a session. |
+
+Alerts are best effort: they are not queued across restarts, and a failed
+delivery is only reported in the container output. Messages contain user names,
+source addresses and target hosts, which therefore leave the bastion. Event
+fields written by sessions are claims by those processes.
 
 ### DSN examples
 
@@ -1315,6 +1366,9 @@ In practice:
 - session settings are scoped to the current bastion instance
 - `max_concurrent_sessions` limits concurrent authenticated sessions on that instance
 - `idle_timeout` and `max_session_duration` accept `0` to disable the limit, or a duration of at least `30s`
+- running sessions (shell, SSH and database) recheck authorization every second. An account change or `adminKillSession` closes them at once; if the bastion database does not answer, they close after five seconds without a successful check. The user is told why, and the same reason is logged (`session_revoked`, or `db_session_end`)
+- when the client of an interactive shell disconnects, the shell logs `session_end` with `reason=hangup` and releases its session; a command still running gets up to one minute to finish
+- on MySQL and PostgreSQL, a session registration rolled back by a concurrent login is retried before the login is refused
 - `splash.enabled` is the master switch for the ASCII login logo. `splash.ssh_enabled`, `splash.db_enabled` and `splash.interactive_enabled` independently control SSH connections, DB connections and the interactive OSH shell/one-shot OSH commands. All default to `true`, including when loading older saved configurations; the master switch takes precedence. These settings live in `Access & Login` and do not change the welcome message, last-login information, connection details or SSH server banner.
 - `interactive.enabled=false` disables the interactive shell (only one-shot `-osh` commands remain), as `force_osh_only` does instance-wide. It was named `interactive.allow` before, and existing instances are migrated automatically on read.
 - group discovery and group egress-key discovery are controlled by `security.group_visibility.mode` and `security.egress_key_visibility.mode`

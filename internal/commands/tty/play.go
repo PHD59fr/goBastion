@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
@@ -39,7 +40,7 @@ func Play(db *gorm.DB, u *models.User, args []string) error {
 		bodyUsage = []string{"Usage: ttyPlay --file <file> [--user <username>]"}
 	}
 
-	if err := fs.Parse(args); err != nil || file == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || file == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "TTY Session Playback",
 			BlockType: "error",

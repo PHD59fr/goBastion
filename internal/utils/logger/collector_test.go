@@ -55,7 +55,7 @@ func (s *testAuditSink) Sync() error { return s.syncErr }
 
 func startTestCollector(t *testing.T, sink auditSink) (string, context.CancelFunc, <-chan error) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "audit.sock")
+	path := filepath.Join(shortDir(t), "audit.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestAuditClientMissingCollector(t *testing.T) {
 }
 
 func TestCollectorRecoversStaleSocketAndKeepsLockInode(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortDir(t)
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestCollectorRecoversStaleSocketAndKeepsLockInode(t *testing.T) {
 }
 
 func TestCollectorPreservesExistingLiveSocket(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortDir(t)
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -364,4 +364,15 @@ func TestCollectorRejectsUnsafeRuntimeEntries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// shortDir keeps unix socket paths within their length limit when TMPDIR is long.
+func shortDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "gob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
 }

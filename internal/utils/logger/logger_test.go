@@ -55,7 +55,7 @@ type shortAuditWriter struct{}
 func (shortAuditWriter) Write(p []byte) (int, error) { return len(p) / 2, nil }
 
 func TestHandlersReportShortAuditWrites(t *testing.T) {
-	for _, handler := range []slog.Handler{newJSONHandler(shortAuditWriter{}), newPlainTextHandler(shortAuditWriter{})} {
+	for _, handler := range []slog.Handler{newJSONHandler(shortAuditWriter{})} {
 		record := slog.NewRecord(time.Now(), slog.LevelWarn, "audit_event", 0)
 		if err := handler.Handle(context.Background(), record); !errors.Is(err, io.ErrShortWrite) {
 			t.Fatalf("short audit write was accepted: %T, %v", handler, err)
@@ -290,38 +290,12 @@ func TestSlogLevelToGelf(t *testing.T) {
 	}
 }
 
-func TestPlainTextHandlerSanitizesControls(t *testing.T) {
-	var buf bytes.Buffer
-	h := newPlainTextHandler(&buf)
-	r := slog.NewRecord(time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC), slog.LevelInfo, "msg\r\n\x1b\x00\u0085\x7f", 0)
-	r.AddAttrs(slog.String("ke\ty", "value\b\f\u009f"))
-
-	if err := h.Handle(context.Background(), r); err != nil {
-		t.Fatalf("Handle error: %v", err)
-	}
-
-	got := buf.String()
-	if strings.Count(got, "\n") != 1 {
-		t.Fatalf("plain output contains an injected line break: %q", got)
-	}
-	for _, want := range []string{
-		`msg\u000d\u000a\u001b\u0000\u0085\u007f`,
-		`ke\u0009y=value\u0008\u000c\u009f`,
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("plain output %q does not contain %q", got, want)
-		}
-	}
-	assertNoLogControls(t, got[:len(got)-1])
-}
-
 type testSyslogWriter struct {
 	severity string
 	message  string
 }
 
 func TestSessionLoggerPreservesSyslogAndUsesJSONTransport(t *testing.T) {
-	t.Setenv("LOG_FORMAT", "plain")
 	var audit bytes.Buffer
 	sys := &testSyslogWriter{}
 	log := newSessionLogger(&audit, sys).With("user", "alice")

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
@@ -33,7 +34,7 @@ func AddAccess(db *gorm.DB, user *models.User, args []string) error {
 	fs.IntVar(&ttlDays, "ttl", 0, "Access expiry in days (0 = never, must be positive if set)")
 	fs.StringVar(&protocol, "protocol", "ssh", "Protocol restriction: ssh (all), scpupload, scpdownload, sftp, rsync")
 	fs.BoolVar(&force, "force", false, "Skip TCP connectivity check")
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Add Personal Access",
 			BlockType: "error",

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
@@ -30,7 +31,7 @@ func GenerateEgressKey(db *gorm.DB, user *models.User, args []string) error {
 	var keySize int
 	fs.StringVar(&keyType, "type", "ed25519", "Default: ed25519 - Key type")
 	fs.IntVar(&keySize, "size", 256, "Default: 256 - Key size")
-	if err := fs.Parse(args); err != nil {
+	if err := cmdhelper.Parse(fs, args); err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Generate Egress Key",
 			BlockType: "error",

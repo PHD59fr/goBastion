@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goBastion/internal/commands/cmdhelper"
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
@@ -20,7 +21,7 @@ func ListEgressKeys(db *gorm.DB, currentUser *models.User, args []string) error 
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 
-	if err := fs.Parse(args); err != nil || strings.TrimSpace(groupName) == "" {
+	if err := cmdhelper.Parse(fs, args); err != nil || strings.TrimSpace(groupName) == "" {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "List Egress Keys",
 			BlockType: "error",
