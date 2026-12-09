@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"goBastion/internal/models"
+	"goBastion/internal/utils/sshConnector"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
@@ -126,6 +127,19 @@ func terminateRevokedSession(db *gorm.DB, sessionID string, log *slog.Logger, ti
 	exit(1)
 }
 
+// revocationStopGrace is how long a running SSH connection has to tear down
+// (remove its temporary key, finalize its recording) before the process exits.
+const revocationStopGrace = 5 * time.Second
+
+// exitAfterConnectionStop gives a running outgoing SSH connection the chance to
+// clean up, then ends the process. With no connection it exits immediately.
+func exitAfterConnectionStop(code int) {
+	if sshConnector.RequestStop() {
+		time.Sleep(revocationStopGrace)
+	}
+	os.Exit(code)
+}
+
 // startSessionActorMonitor enforces local revocation for the session lifetime.
 // It polls the actor's authorization-relevant state and terminates the process
 // if the account is no longer authorized or its authenticated factors changed.
@@ -175,7 +189,7 @@ func startSessionActorMonitor(ctx context.Context, db *gorm.DB, actorID uuid.UUI
 					// forced termination. Process-exit cleanup may not run, but this
 					// cleanup must never delay termination: a stalled database or
 					// saturated pool is bounded and process exit closes the transport.
-					terminateRevokedSession(db, sessionID, log, sessionRevocationCleanupTimeout, os.Exit)
+					terminateRevokedSession(db, sessionID, log, sessionRevocationCleanupTimeout, exitAfterConnectionStop)
 					return
 				}
 				grace.succeeded()

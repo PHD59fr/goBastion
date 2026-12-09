@@ -152,6 +152,7 @@ func superviseDB(db *gorm.DB, log *slog.Logger, u models.User, args []string) in
 		return 1
 	}
 	defer release()
+	ssh.DescribeSessionTarget(db, id, access.Host, strconv.FormatInt(access.Port, 10))
 	if !recordAuthenticatedLogin(db, u, log) {
 		return deny("login could not be recorded")
 	}

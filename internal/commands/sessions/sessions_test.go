@@ -106,3 +106,27 @@ func TestListDropsDeadLocalSessions(t *testing.T) {
 		t.Fatal("an abandoned registration is not reported")
 	}
 }
+
+func TestIdleAndDuration(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if got := idle(models.ActiveSession{SourceIP: "10.0.0.1"}, now); got != "-" {
+		t.Fatalf("no terminal: %q", got)
+	}
+	at := now.Add(-90 * time.Second)
+	if got := idle(models.ActiveSession{LastActivityAt: &at}, now); got != "1m30s" {
+		t.Fatalf("idle = %q", got)
+	}
+	future := now.Add(time.Minute)
+	if got := idle(models.ActiveSession{LastActivityAt: &future}, now); got != "0s" {
+		t.Fatalf("clock skew: %q", got)
+	}
+	for d, want := range map[time.Duration]string{
+		5 * time.Second:               "5s",
+		2*time.Hour + 3*time.Minute:   "2h03m",
+		50*time.Hour + 30*time.Minute: "2d02h",
+	} {
+		if got := duration(d); got != want {
+			t.Errorf("duration(%v) = %q, want %q", d, got, want)
+		}
+	}
+}

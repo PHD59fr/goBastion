@@ -10,7 +10,6 @@ import (
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -29,7 +28,7 @@ func DelGuestDBAccess(db *gorm.DB, currentUser *models.User, args []string) erro
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Guest DB Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelGuestDBAccess --group <group> --account <user> [--id <grant_id>]"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelGuestDBAccess --group <group> --account <user> [--id <ID or 8+ char prefix>]"}}},
 		})
 		if err != nil {
 			return err
@@ -70,12 +69,12 @@ func DelGuestDBAccess(db *gorm.DB, currentUser *models.User, args []string) erro
 
 	// If a specific grant ID is provided, delete only that one.
 	if strings.TrimSpace(grantIDStr) != "" {
-		grantID, err := uuid.Parse(grantIDStr)
+		grantID, err := cmdhelper.ResolveID(db.Model(&models.GroupGuestDBAccess{}).Where("group_id = ? AND user_id = ?", group.ID, targetUser.ID), grantIDStr)
 		if err != nil {
 			console.DisplayBlock(console.ContentBlock{
 				Title:     "Delete Guest DB Access",
 				BlockType: "error",
-				Sections:  []console.SectionContent{{SubTitle: "Invalid ID", Body: []string{"Invalid grant ID format."}}},
+				Sections:  []console.SectionContent{{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(err)}}},
 			})
 			return err
 		}

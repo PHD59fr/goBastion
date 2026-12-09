@@ -10,7 +10,6 @@ import (
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -27,7 +26,7 @@ func DelAlias(db *gorm.DB, currentUser *models.User, args []string) error {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Group Alias",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelAlias --group <group_name> --id <alias_id>"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelAlias --group <group_name> --id <ID or 8+ char prefix>"}}},
 		})
 		if err != nil {
 			return err
@@ -54,12 +53,12 @@ func DelAlias(db *gorm.DB, currentUser *models.User, args []string) error {
 		return err
 	}
 
-	parsedID, err := uuid.Parse(hostID)
+	parsedID, err := cmdhelper.ResolveID(db.Model(&models.Aliases{}).Where("group_id = ?", group.ID), hostID)
 	if err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Group Alias",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Invalid ID", Body: []string{"Invalid alias ID format."}}},
+			Sections:  []console.SectionContent{{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(err)}}},
 		})
 		return err
 	}

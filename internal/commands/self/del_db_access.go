@@ -19,9 +19,11 @@ import (
 func DelDBAccess(db *gorm.DB, user *models.User, args []string) error {
 	fs := flag.NewFlagSet("selfDelDBAccess", flag.ContinueOnError)
 	var accessID uuid.UUID
+	var idErr error
 	fs.Func("id", "Access ID", func(s string) error {
-		parsedID, err := uuid.Parse(s)
+		parsedID, err := cmdhelper.ResolveID(db.Model(&models.SelfDBAccess{}).Where("user_id = ?", user.ID), s)
 		if err != nil {
+			idErr = err
 			return fmt.Errorf("invalid access ID format")
 		}
 		accessID = parsedID
@@ -36,7 +38,7 @@ func DelDBAccess(db *gorm.DB, user *models.User, args []string) error {
 				Title:     "Delete Personal DB Access",
 				BlockType: "error",
 				Sections: []console.SectionContent{
-					{SubTitle: "Error", Body: []string{"Invalid access ID format."}},
+					{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(idErr)}},
 				},
 			})
 		} else {
@@ -44,7 +46,7 @@ func DelDBAccess(db *gorm.DB, user *models.User, args []string) error {
 				Title:     "Delete Personal DB Access",
 				BlockType: "error",
 				Sections: []console.SectionContent{
-					{SubTitle: "Usage Error", Body: []string{"Error parsing flags. Usage: selfDelDBAccess --id <access_id>"}},
+					{SubTitle: "Usage Error", Body: []string{"Error parsing flags. Usage: selfDelDBAccess --id <ID or 8+ char prefix>"}},
 				},
 			})
 		}
@@ -55,7 +57,7 @@ func DelDBAccess(db *gorm.DB, user *models.User, args []string) error {
 			Title:     "Delete Personal DB Access",
 			BlockType: "error",
 			Sections: []console.SectionContent{
-				{SubTitle: "Usage", Body: []string{"selfDelDBAccess --id <access_id>"}},
+				{SubTitle: "Usage", Body: []string{"selfDelDBAccess --id <ID or 8+ char prefix>"}},
 			},
 		})
 		return fmt.Errorf("access ID is required")

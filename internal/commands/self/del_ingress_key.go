@@ -10,7 +10,6 @@ import (
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -22,23 +21,13 @@ func DelIngressKey(db *gorm.DB, user *models.User, args []string) error {
 	var flagOutput bytes.Buffer
 	fs.SetOutput(&flagOutput)
 	if err := cmdhelper.Parse(fs, args); err != nil {
-		if err.Error() == "invalid access ID format" {
-			console.DisplayBlock(console.ContentBlock{
-				Title:     "Delete Ingress Key",
-				BlockType: "error",
-				Sections: []console.SectionContent{
-					{SubTitle: "Error", Body: []string{"Invalid Ingress Key ID format."}},
-				},
-			})
-		} else {
-			console.DisplayBlock(console.ContentBlock{
-				Title:     "Delete Ingress Key",
-				BlockType: "error",
-				Sections: []console.SectionContent{
-					{SubTitle: "Usage Error", Body: []string{"Error parsing flags. Usage: selfDelIngressKey --id <key_id>"}},
-				},
-			})
-		}
+		console.DisplayBlock(console.ContentBlock{
+			Title:     "Delete Ingress Key",
+			BlockType: "error",
+			Sections: []console.SectionContent{
+				{SubTitle: "Usage Error", Body: []string{"Error parsing flags. Usage: selfDelIngressKey --id <ID or 8+ char prefix>"}},
+			},
+		})
 		return err
 	}
 	if strings.TrimSpace(keyId) == "" {
@@ -46,23 +35,23 @@ func DelIngressKey(db *gorm.DB, user *models.User, args []string) error {
 			Title:     "Delete Ingress Key",
 			BlockType: "error",
 			Sections: []console.SectionContent{
-				{SubTitle: "Usage", Body: []string{"selfDelIngressKey --id <key_id>"}},
+				{SubTitle: "Usage", Body: []string{"selfDelIngressKey --id <ID or 8+ char prefix>"}},
 			},
 		})
 		return fmt.Errorf("missing required argument --id")
 	}
-	_, err := uuid.Parse(keyId)
+	resolvedKey, err := cmdhelper.ResolveID(db.Model(&models.IngressKey{}).Where("user_id = ?", user.ID), keyId)
 	if err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Ingress Key",
 			BlockType: "error",
 			Sections: []console.SectionContent{
-				{SubTitle: "Error", Body: []string{"Invalid Ingress Key ID format."}},
+				{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(err)}},
 			},
 		})
-		return fmt.Errorf("invalid key UUID: %w", err)
+		return fmt.Errorf("resolve ingress key ID: %w", err)
 	}
-	result := db.Where("id = ? AND user_id = ?", keyId, user.ID).Delete(&models.IngressKey{})
+	result := db.Where("id = ? AND user_id = ?", resolvedKey, user.ID).Delete(&models.IngressKey{})
 	if result.Error != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Ingress Key",

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"goBastion/internal/utils"
 	"strings"
 	"time"
 
@@ -111,7 +112,7 @@ func ListGuestAccesses(db *gorm.DB, currentUser *models.User, args []string) err
 			allowedFrom = "*"
 		}
 		line := fmt.Sprintf("  %s  %s@%s:%d  proto=%s  from=%s  expires=%s",
-			g.ID.String()[:8], g.Username, g.Server, g.Port, proto, allowedFrom, expires)
+			utils.ShortID(g.ID.String()), g.Username, g.Server, g.Port, proto, allowedFrom, expires)
 		if g.Comment != "" {
 			line += "  (" + g.Comment + ")"
 		}

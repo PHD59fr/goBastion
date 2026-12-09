@@ -3,6 +3,7 @@ package self
 import (
 	"bytes"
 	"fmt"
+	"goBastion/internal/utils"
 	"strings"
 	"text/tabwriter"
 
@@ -41,7 +42,7 @@ func ListAliases(db *gorm.DB, user *models.User) error {
 	_, _ = fmt.Fprintln(w, "ID\tAlias\tHostname\tAdded At")
 	for _, host := range hosts {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-			host.ID.String(),
+			utils.ShortID(host.ID.String()),
 			host.ResolveFrom,
 			host.Host,
 			host.CreatedAt.Format("2006-01-02 15:04:05"),

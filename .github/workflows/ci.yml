@@ -1,8 +1,15 @@
 name: CI
 
 on:
+  # Documentation-only pushes change nothing that is built or published.
+  # Pull requests and the weekly schedule always run in full.
   push:
     branches: ["**"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".codex/**"
   pull_request:
     branches: ["**"]
   schedule:

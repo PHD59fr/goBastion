@@ -2,6 +2,7 @@ package ssh
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -196,7 +197,32 @@ func Connect(db *gorm.DB, user models.User, logger slog.Logger, params string) e
 		log.Warn("ssh_connect", slog.String("reason", "access_denied"), slog.String("error", err.Error()))
 		return fmt.Errorf("access filter failed: %w", err)
 	}
-	return connectWithKeys(db, user, log, accesses, remoteCmd, formatJumpHosts(hops), effectiveTarget, sshConnector.SshConnection)
+	describeCurrentSession(db, sshHost, sshPort)
+	grant := grantRequest{username: sshUser, host: sshHost, port: accessPort(sshPort), protocol: protocol}
+	ctx, stopWatch := watchAccess(db, log, func(ctx context.Context) error {
+		return accessGranted(db.WithContext(ctx), user, grant)
+	})
+	defer stopWatch()
+	err = connectWithKeys(db, user, log, accesses, remoteCmd, formatJumpHosts(hops), effectiveTarget, func(db *gorm.DB, user models.User, access models.AccessRight) error {
+		if revoked(ctx) {
+			return Reported(errAccessRevoked)
+		}
+		err := sshConnector.SshConnectionContext(ctx, db, user, access)
+		if revoked(ctx) {
+			return Reported(errAccessRevoked)
+		}
+		return err
+	})
+	if revoked(ctx) {
+		return Reported(errAccessRevoked)
+	}
+	return err
+}
+
+// accessPort parses a port that admission has already validated.
+func accessPort(port string) int64 {
+	n, _ := strconv.ParseInt(port, 10, 64)
+	return n
 }
 
 // connectWithKeys runs the selected SSH access. The runner argument keeps the
@@ -212,7 +238,7 @@ func connectWithKeys(db *gorm.DB, user models.User, log *slog.Logger, accesses [
 				_, _ = fmt.Fprintf(out, "- %s - Skip empty egress key.\n", access.Source)
 				continue
 			}
-			_, _ = fmt.Fprintf(out, "- "+utils.BgGreenB("%s")+" - ID: %s "+utils.FgBlueB("%s-%d")+" [%s]...\n", access.Source, access.KeyId.String(), strings.ToUpper(access.KeyType), access.KeySize, access.KeyUpdatedAt.Format("2006-01-02"))
+			_, _ = fmt.Fprintf(out, "- "+utils.BgGreenB("%s")+" - ID: %s "+utils.FgBlueB("%s-%d")+" [%s]...\n", access.Source, utils.ShortID(access.KeyId.String()), strings.ToUpper(access.KeyType), access.KeySize, access.KeyUpdatedAt.Format("2006-01-02"))
 
 			if access.Type == "self" {
 				if err := db.Model(&models.SelfAccess{}).Where("id = ?", access.ID).Update("last_connection", time.Now()).Error; err != nil {
@@ -241,6 +267,9 @@ func connectWithKeys(db *gorm.DB, user models.User, log *slog.Logger, accesses [
 			access.RemoteCmd = remoteCmd
 			access.JumpHosts = jumpHosts
 			err := run(db, user, access)
+			if errors.Is(err, errAccessRevoked) {
+				return err
+			}
 			if err != nil {
 				log.Error("ssh_close", slog.String("to", access.Source), slog.String("error", err.Error()))
 				_, _ = fmt.Fprintf(out, "%s Connection to %s failed: %v\n", utils.FgRedB("✖"), access.Source, err)
@@ -480,7 +509,7 @@ func accessFilter(DB *gorm.DB, user models.User, username, host, port, protocol 
 	}
 
 	if len(candidates) == 0 {
-		return nil, fmt.Errorf("⛔ Access denied: no access entry found for %s@%s:%s.\n"+
+		return nil, denied("⛔ Access denied: no access entry found for %s@%s:%s.\n"+
 			"Run: selfAddAccess --server %s --port %s --username %s",
 			user.Username, username, host, host, port, username)
 	}
@@ -504,7 +533,7 @@ func accessFilter(DB *gorm.DB, user models.User, username, host, port, protocol 
 		if best.groupAccess != nil {
 			src = best.groupAccess.Group.Name
 		}
-		return nil, fmt.Errorf("⛔ Access denied: your IP %s is not in the allowed CIDRs for this access entry (%s)"+
+		return nil, denied("⛔ Access denied: your IP %s is not in the allowed CIDRs for this access entry (%s)"+
 			" — contact your admin to update the --from restriction",
 			clientIP, src)
 	}
@@ -1109,8 +1138,18 @@ func TCPProxy(db *gorm.DB, user models.User, logger slog.Logger, host, port stri
 		return fmt.Errorf("⛔ TCP proxy (-W) is unavailable when this access requires JIT MFA. Use an interactive SSH/SFTP flow instead")
 	}
 
+	describeCurrentSession(db, host, port)
+	grant := grantRequest{host: host, port: portInt, protocol: "ssh", tcpProxy: true}
+	ctx, stopWatch := watchAccess(db, log, func(ctx context.Context) error {
+		return accessGranted(db.WithContext(ctx), user, grant)
+	})
+	defer stopWatch()
 	log.Info("tcp_proxy")
-	if err := tcpProxy.Proxy(host, port); err != nil {
+	err = tcpProxy.ProxyContext(ctx, host, port)
+	if revoked(ctx) {
+		return Reported(errAccessRevoked)
+	}
+	if err != nil {
 		log.Error("tcp_proxy", slog.String("error", err.Error()))
 		return err
 	}
@@ -1187,8 +1226,18 @@ func SFTPSession(db *gorm.DB, user models.User, logger slog.Logger, params strin
 		return err
 	}
 
+	describeCurrentSession(db, access.Server, strconv.FormatInt(access.Port, 10))
+	grant := grantRequest{username: sshUser, host: sshHost, port: accessPort(sshPort), protocol: "sftp"}
+	ctx, stopWatch := watchAccess(db, log, func(ctx context.Context) error {
+		return accessGranted(db.WithContext(ctx), user, grant)
+	})
+	defer stopWatch()
 	log.Info("sftp_session", slog.String("to", access.Source), slog.String("effective_user", access.Username))
-	if err = sftpProxy.Proxy(db, access); err != nil {
+	err = sftpProxy.ProxyContext(ctx, db, access)
+	if revoked(ctx) {
+		return Reported(errAccessRevoked)
+	}
+	if err != nil {
 		log.Error("sftp_session", slog.String("error", err.Error()))
 		return err
 	}
@@ -1296,5 +1345,5 @@ func tcpProxyAccessFilter(db *gorm.DB, log *slog.Logger, user models.User, host 
 		}
 	}
 
-	return models.AccessRight{}, fmt.Errorf("⛔ Access denied: no eligible SSH access entry for %s to %s:%d", user.Username, host, port)
+	return models.AccessRight{}, denied("⛔ Access denied: no eligible SSH access entry for %s to %s:%d", user.Username, host, port)
 }

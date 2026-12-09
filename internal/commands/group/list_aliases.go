@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"goBastion/internal/utils"
 	"strings"
 	"text/tabwriter"
 
@@ -77,7 +78,7 @@ func ListAliases(db *gorm.DB, currentUser *models.User, args []string) error {
 	_, _ = fmt.Fprintln(w, "ID\tAlias\tHostname\tAdded At")
 	for _, alias := range aliases {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-			alias.ID.String(),
+			utils.ShortID(alias.ID.String()),
 			alias.ResolveFrom,
 			alias.Host,
 			alias.CreatedAt.Format("2006-01-02 15:04:05"),

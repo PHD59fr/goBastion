@@ -1,7 +1,14 @@
 name: Security
 
 on:
+  # Documentation-only pushes change nothing that is built or scanned.
+  # Pull requests, the weekly schedule and manual runs always run in full.
   push:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".codex/**"
   pull_request:
   schedule:
     - cron: "0 4 * * 1"

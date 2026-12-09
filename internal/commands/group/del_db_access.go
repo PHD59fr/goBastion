@@ -9,7 +9,6 @@ import (
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -26,7 +25,7 @@ func DelDBAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Group DB Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelDBAccess --group <group> --id <access_id>"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: groupDelDBAccess --group <group> --id <ID or 8+ char prefix>"}}},
 		})
 		if err != nil {
 			return err
@@ -53,12 +52,12 @@ func DelDBAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 		return err
 	}
 
-	accessID, err := uuid.Parse(accessIDStr)
+	accessID, err := cmdhelper.ResolveID(db.Model(&models.GroupDBAccess{}).Where("group_id = ?", group.ID), accessIDStr)
 	if err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Group DB Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Invalid ID", Body: []string{"Invalid access ID format."}}},
+			Sections:  []console.SectionContent{{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(err)}}},
 		})
 		return err
 	}

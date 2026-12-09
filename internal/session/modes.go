@@ -302,7 +302,9 @@ func runNonInteractiveMode(db *gorm.DB, currentUser *models.User, log *slog.Logg
 	} else if host, port, ok := parseTCPProxyRequest(command, args); ok {
 		if err := cmdssh.TCPProxy(db, *currentUser, *log, host, port); err != nil {
 			log.Warn("tcp_proxy_failed", slog.String("error", err.Error()))
-			fmt.Fprintln(os.Stderr, "TCP proxy connection failed. Check the target host and your access rights.")
+			if !cmdssh.IsReported(err) {
+				fmt.Fprintln(os.Stderr, "TCP proxy connection failed. Check the target host and your access rights.")
+			}
 			return err
 		}
 		return nil
@@ -314,7 +316,9 @@ func runNonInteractiveMode(db *gorm.DB, currentUser *models.User, log *slog.Logg
 		target := strings.TrimPrefix(strings.TrimPrefix(command, "sftp-session "), "sftp-session")
 		if err := cmdssh.SFTPSession(db, *currentUser, *log, target); err != nil {
 			log.Warn("sftp_session_failed", slog.String("error", err.Error()))
-			fmt.Fprintln(os.Stderr, "SFTP session failed. Check the target host and your access rights.")
+			if !cmdssh.IsReported(err) {
+				fmt.Fprintln(os.Stderr, "SFTP session failed. Check the target host and your access rights.")
+			}
 			return err
 		}
 		return nil

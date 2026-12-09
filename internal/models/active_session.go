@@ -20,8 +20,15 @@ type ActiveSession struct {
 	Kind            string `gorm:"not null"`
 	// KillRequestedBy names the administrator who asked this session to stop.
 	KillRequestedBy string `gorm:"size:64;not null;default:''"`
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// Target is a display-only destination (host:port) validated before storage.
+	Target string `gorm:"size:255;not null;default:''"`
+	// SourceIP is the SSH client address of the session.
+	SourceIP string `gorm:"size:64;not null;default:''"`
+	// LastActivityAt is the last terminal input seen by the owning process;
+	// nil when the session has no terminal or the process never observed one.
+	LastActivityAt *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 func (s *ActiveSession) BeforeCreate(*gorm.DB) error {

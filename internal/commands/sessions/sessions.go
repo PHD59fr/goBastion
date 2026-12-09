@@ -15,6 +15,7 @@ import (
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/sessionlive"
+	"goBastion/internal/utils"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
 
@@ -43,6 +44,59 @@ func dropStale(db *gorm.DB) error {
 
 func silent(s models.ActiveSession) bool {
 	return s.InstanceID != config.InstanceID() && time.Since(s.UpdatedAt) > silentAfter
+}
+
+const maxTargetWidth = 28
+
+func shortKind(kind string) string {
+	switch kind {
+	case "interactive_shell":
+		return "shell"
+	case "tcp_proxy":
+		return "tcp"
+	}
+	return kind
+}
+
+func shorten(v string, n int) string {
+	if len(v) <= n {
+		return v
+	}
+	return v[:n-1] + "…"
+}
+
+func dash(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
+}
+
+// idle reports time since the last terminal input. Sessions without a
+// terminal (TCP proxy, SFTP, SCP, commands without -t) and rows from older
+// binaries show "-". Granularity is the heartbeat interval.
+func idle(s models.ActiveSession, now time.Time) string {
+	if s.LastActivityAt == nil {
+		return "-"
+	}
+	d := now.Sub(*s.LastActivityAt)
+	// A terminal last read before the session started cannot be idle longer
+	// than the session has existed.
+	d = max(0, min(d, now.Sub(s.CreatedAt)))
+	return duration(d)
+}
+
+func duration(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd%02dh", int(d.Hours())/24, int(d.Hours())%24)
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%ds", int(d.Seconds()))
 }
 
 // List displays the registered sessions of every instance sharing the database.
@@ -78,9 +132,40 @@ func List(db *gorm.DB, u *models.User, args []string) error {
 		show(title, "info", "Sessions", "No active session.")
 		return nil
 	}
-	body := []string{fmt.Sprintf("%-36s  %-16s  %-18s  %-16s  %s", "ID", "USER", "KIND", "INSTANCE", "STARTED (UTC)")}
+	// Keep the table narrow: each column is as wide as its content, the
+	// instance only matters when several share the database, and AGE replaces
+	// the start time.
+	now := time.Now()
+	instances := map[string]bool{}
+	cells := [][]string{{"ID", "USER", "KIND", "TARGET", "FROM", "IDLE", "AGE"}}
 	for _, s := range active {
-		line := fmt.Sprintf("%-36s  %-16s  %-18s  %-16s  %s", s.SessionID, s.Username, s.Kind, s.InstanceID, s.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
+		instances[s.InstanceID] = true
+		cells = append(cells, []string{utils.ShortID(s.SessionID), s.Username, shortKind(s.Kind),
+			shorten(dash(s.Target), maxTargetWidth), dash(s.SourceIP), idle(s, now), duration(now.Sub(s.CreatedAt))})
+	}
+	multi := len(instances) > 1
+	if multi {
+		cells[0] = append(cells[0], "INSTANCE")
+		for i, s := range active {
+			cells[i+1] = append(cells[i+1], s.InstanceID)
+		}
+	}
+	widths := make([]int, len(cells[0]))
+	for _, r := range cells {
+		for i, c := range r {
+			widths[i] = max(widths[i], len(c))
+		}
+	}
+	render := func(r []string) string {
+		parts := make([]string, len(r))
+		for i, c := range r {
+			parts[i] = fmt.Sprintf("%-*s", widths[i], c)
+		}
+		return strings.TrimRight(strings.Join(parts, "  "), " ")
+	}
+	body := []string{render(cells[0])}
+	for i, s := range active {
+		line := render(cells[i+1])
 		if s.KillRequestedBy != "" {
 			line += "  (stop requested by " + s.KillRequestedBy + ")"
 		}
