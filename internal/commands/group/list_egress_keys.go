@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"goBastion/internal/utils"
 	"strings"
 
 	"goBastion/internal/commands/cmdhelper"
@@ -74,7 +75,7 @@ func ListEgressKeys(db *gorm.DB, currentUser *models.User, args []string) error 
 	var sections []console.SectionContent
 	for _, key := range keys {
 		section := console.SectionContent{
-			SubTitle: fmt.Sprintf("Key ID: %s", key.ID.String()),
+			SubTitle: fmt.Sprintf("Key ID: %s", utils.ShortID(key.ID.String())),
 			Body: []string{
 				fmt.Sprintf("Type: %s", key.Type),
 				fmt.Sprintf("Fingerprint: %s", key.Fingerprint),

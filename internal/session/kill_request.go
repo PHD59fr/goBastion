@@ -28,7 +28,11 @@ func startSessionHeartbeat(ctx context.Context, db *gorm.DB, sessionID string, i
 				return
 			case now := <-ticker.C:
 				writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				_ = db.WithContext(writeCtx).Model(&models.ActiveSession{}).Where("session_id = ?", sessionID).UpdateColumn("updated_at", now).Error
+				update := map[string]any{"updated_at": now}
+				if at, ok := terminalInputTime(); ok {
+					update["last_activity_at"] = at
+				}
+				_ = db.WithContext(writeCtx).Model(&models.ActiveSession{}).Where("session_id = ?", sessionID).UpdateColumns(update).Error
 				cancel()
 			}
 		}

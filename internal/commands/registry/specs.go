@@ -29,7 +29,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "selfDelIngressKey", Description: "Delete an ingress key", Permission: "selfDelIngressKey",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Ingress (you → bastion)", Mutating: true,
 		Features: []string{"self_ingress"},
-		Args:     []ArgSpec{{"--id", "SSH public key ID"}}},
+		Args:     []ArgSpec{{"--id", "SSH public key ID (or 8+ char prefix)"}}},
 
 	// --- Self: Egress ---
 	{Name: "selfListEgressKeys", Description: "List your egress keys", Permission: "selfListEgressKeys",
@@ -64,7 +64,7 @@ var commandRegistry = []CommandMeta{
 		}},
 	{Name: "selfDelAccess", Description: "Delete a personal access", Permission: "selfDelAccess",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Server accesses (personal)", Mutating: true,
-		Args: []ArgSpec{{"--id", "Access ID"}}},
+		Args: []ArgSpec{{"--id", "Access ID (or 8+ char prefix)"}}},
 
 	// --- Self: Aliases ---
 	{Name: "selfListAliases", Description: "List your personal aliases", Permission: "selfListAliases",
@@ -76,7 +76,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "selfDelAlias", Description: "Delete a personal alias", Permission: "selfDelAlias",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Server aliases (personal)", Mutating: true,
 		Features: []string{"alias_self"},
-		Args:     []ArgSpec{{"--id", "Alias ID"}}},
+		Args:     []ArgSpec{{"--id", "Alias ID (or 8+ char prefix)"}}},
 
 	// --- Self: DB Accesses ---
 	{Name: "selfListDBAccesses", Description: "List your database accesses", Permission: "selfListDBAccesses",
@@ -96,7 +96,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "selfDelDBAccess", Description: "Delete a personal database access", Permission: "selfDelDBAccess",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Database accesses (personal)", Mutating: true,
 		Features: []string{"database"},
-		Args:     []ArgSpec{{"--id", "Access ID"}}},
+		Args:     []ArgSpec{{"--id", "Access ID (or 8+ char prefix)"}}},
 	{Name: "selfListDBAliases", Description: "List your personal database aliases", Permission: "selfListDBAliases",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Database aliases (personal)",
 		Features: []string{"database"}},
@@ -110,7 +110,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "selfDelDBAlias", Description: "Delete a personal database alias", Permission: "selfDelDBAlias",
 		Category: "MANAGE YOUR ACCOUNT", SubCategory: "Database aliases (personal)", Mutating: true,
 		Features: []string{"database"},
-		Args:     []ArgSpec{{"--id", "Alias ID"}}},
+		Args:     []ArgSpec{{"--id", "Alias ID (or 8+ char prefix)"}}},
 
 	// --- Self: Login security ---
 	{Name: "selfSetupTOTP", Description: "Enable TOTP", Permission: "selfSetupTOTP",
@@ -182,7 +182,7 @@ var commandRegistry = []CommandMeta{
 		}},
 	{Name: "accountDelAccess", Description: "Remove access from an account", Permission: "accountDelAccess",
 		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Account accesses", Mutating: true,
-		Args: []ArgSpec{{"--id", "Access ID"}}},
+		Args: []ArgSpec{{"--id", "Access ID (or 8+ char prefix)"}}},
 	{Name: "whoHasAccessTo", Description: "List accounts with access to a server", Permission: "whoHasAccessTo",
 		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Account accesses",
 		Args: []ArgSpec{{"--server", "Server"}}},
@@ -208,7 +208,7 @@ var commandRegistry = []CommandMeta{
 		Args: []ArgSpec{{"--user", "Filter by username"}}},
 	{Name: "adminKillSession", Description: "Stop a running session", Permission: "adminKillSession",
 		Category: "MANAGE OTHER ACCOUNTS", SubCategory: "Sessions", Mutating: true,
-		Args: []ArgSpec{{"--id", "Session ID"}, {"--user", "Stop every session of a user"}}},
+		Args: []ArgSpec{{"--id", "Session ID (or 8+ char prefix)"}, {"--user", "Stop every session of a user"}}},
 
 	// --- PIV ---
 	{Name: "pivAddTrustAnchor", Description: "Add a PIV/YubiKey CA trust anchor", Permission: "pivAddTrustAnchor",
@@ -315,7 +315,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelAccess", Description: "Remove access from a group", Permission: "groupDelAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group accesses", Mutating: true,
 		Features: []string{"groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Access ID to remove"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Access ID to remove (or 8+ char prefix)"}}},
 	{Name: "groupSetMFA", Description: "Enable/disable JIT MFA requirement for a group", Permission: "groupSetMFA",
 		Category: "MANAGE GROUPS", SubCategory: "Group accesses", Mutating: true,
 		Features: []string{"groups"},
@@ -338,7 +338,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelGuestAccess", Description: "Remove a guest access grant from a group", Permission: "groupDelGuestAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest accesses", Mutating: true,
 		Features: []string{"guest_access", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--id", "Grant ID (optional, removes all if omitted)"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--id", "Grant ID or 8+ char prefix (optional, removes all if omitted)"}}},
 	{Name: "groupListGuestAccesses", Description: "List guest accesses for a user in a group", Permission: "groupListGuestAccesses",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest accesses",
 		Features: []string{"guest_access", "groups"},
@@ -363,7 +363,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelDBAccess", Description: "Remove database access from a group", Permission: "groupDelDBAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group database accesses", Mutating: true,
 		Features: []string{"database", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Access ID to remove"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Access ID to remove (or 8+ char prefix)"}}},
 	{Name: "groupListDBAliases", Description: "List group database aliases", Permission: "groupListDBAliases",
 		Category: "MANAGE GROUPS", SubCategory: "Group database aliases",
 		Features: []string{"database", "groups"},
@@ -378,7 +378,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelDBAlias", Description: "Delete a group database alias", Permission: "groupDelDBAlias",
 		Category: "MANAGE GROUPS", SubCategory: "Group database aliases", Mutating: true,
 		Features: []string{"database", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Alias ID"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Alias ID (or 8+ char prefix)"}}},
 
 	// --- Groups: Guest DB Accesses ---
 	{Name: "groupAddGuestDBAccess", Description: "Grant guest access to a database host in a group", Permission: "groupAddGuestDBAccess",
@@ -396,7 +396,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelGuestDBAccess", Description: "Remove guest database access grant from a group", Permission: "groupDelGuestDBAccess",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest database accesses", Mutating: true,
 		Features: []string{"database", "guest_access", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--id", "Grant ID (optional)"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--account", "Username"}, {"--id", "Grant ID or 8+ char prefix (optional)"}}},
 	{Name: "groupListGuestDBAccesses", Description: "List guest database accesses for a user in a group", Permission: "groupListGuestDBAccesses",
 		Category: "MANAGE GROUPS", SubCategory: "Group guest database accesses",
 		Features: []string{"database", "guest_access", "groups"},
@@ -410,7 +410,7 @@ var commandRegistry = []CommandMeta{
 	{Name: "groupDelAlias", Description: "Delete a group alias", Permission: "groupDelAlias",
 		Category: "MANAGE GROUPS", SubCategory: "Group aliases", Mutating: true,
 		Features: []string{"alias_group", "groups"},
-		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Alias ID"}}},
+		Args:     []ArgSpec{{"--group", "Group name"}, {"--id", "Alias ID (or 8+ char prefix)"}}},
 	{Name: "groupListAliases", Description: "List group aliases", Permission: "groupListAliases",
 		Category: "MANAGE GROUPS", SubCategory: "Group aliases",
 		Features: []string{"alias_group", "groups"},

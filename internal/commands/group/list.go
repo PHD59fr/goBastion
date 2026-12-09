@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"goBastion/internal/utils"
 	"strings"
 	"text/tabwriter"
 
@@ -63,7 +64,7 @@ func List(db *gorm.DB, user *models.User, args []string) error {
 			return nil
 		}
 		for i, g := range groups {
-			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\n", i+1, g.ID.String(), g.Name)
+			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\n", i+1, utils.ShortID(g.ID.String()), g.Name)
 		}
 	} else {
 		var userGroups []models.UserGroup
@@ -84,7 +85,7 @@ func List(db *gorm.DB, user *models.User, args []string) error {
 			return nil
 		}
 		for i, ug := range userGroups {
-			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\n", i+1, ug.Group.ID.String(), ug.Group.Name)
+			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\n", i+1, utils.ShortID(ug.Group.ID.String()), ug.Group.Name)
 		}
 	}
 	_ = w.Flush()

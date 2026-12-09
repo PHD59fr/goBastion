@@ -1,6 +1,7 @@
 package sftpProxy
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"goBastion/internal/config"
@@ -60,6 +62,12 @@ func (c *stdinoutConn) SetWriteDeadline(_ time.Time) error { return nil }
 //	  User root
 //	  ProxyCommand ssh -p 2222 -- user@bastion "sftp-session root@[%h]:%p"
 func Proxy(db *gorm.DB, access models.AccessRight) error {
+	return ProxyContext(context.Background(), db, access)
+}
+
+// ProxyContext is Proxy stopped when ctx is cancelled: the target connection
+// and the client-side SSH transport are closed.
+func ProxyContext(ctx context.Context, db *gorm.DB, access models.AccessRight) error {
 	// 1. Connect to the target with the egress key.
 	signer, err := ssh.ParsePrivateKey([]byte(access.PrivateKey))
 	if err != nil {
@@ -73,6 +81,14 @@ func Proxy(db *gorm.DB, access models.AccessRight) error {
 	}
 	defer func() { _ = netConn.Close() }()
 	rawConn := netConn
+	var front atomic.Pointer[ssh.ServerConn]
+	stopOnCancel := context.AfterFunc(ctx, func() {
+		_ = rawConn.Close()
+		if conn := front.Load(); conn != nil {
+			_ = conn.Close()
+		}
+	})
+	defer stopOnCancel()
 	watch := sessionlimit.Start(func() { _ = rawConn.Close(); _ = os.Stdin.Close(); _ = os.Stdout.Close() })
 	defer watch.Stop()
 	netConn = &sessionlimit.Conn{Conn: netConn, Watch: watch}
@@ -141,6 +157,10 @@ func Proxy(db *gorm.DB, access models.AccessRight) error {
 		return fmt.Errorf("ssh server handshake: %w", err)
 	}
 	defer func() { _ = serverConn.Close() }()
+	front.Store(serverConn)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	go ssh.DiscardRequests(globalReqs)
 
 	// 5. Accept the session channel and sftp subsystem request from the client.

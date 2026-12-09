@@ -151,6 +151,13 @@ func lastSSHDiagnosticLine(msg string) string {
 // For non-interactive binary protocols (sftp, scp, rsync) ttyrec is bypassed to avoid
 // PTY corruption of binary data. It performs TOFU host key verification before connecting.
 func SshConnection(db *gorm.DB, user models.User, access models.AccessRight) error {
+	return SshConnectionContext(context.Background(), db, user, access)
+}
+
+// SshConnectionContext is SshConnection stopped when ctx is cancelled. The SSH
+// client (or the recorder) is signalled and the cleanup runs as on any other
+// session end: the temporary key file is removed and the recording finalized.
+func SshConnectionContext(ctx context.Context, db *gorm.DB, user models.User, access models.AccessRight) error {
 	policy, err := recording.LoadLivePolicy()
 	if err != nil {
 		return err
@@ -166,7 +173,18 @@ func SshConnection(db *gorm.DB, user models.User, access models.AccessRight) err
 
 	// Session duration limit (0 = unlimited). Applies to both the direct ssh
 	// path and the ttyrec-wrapped path below.
-	runCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
+	activeConnections.Add(1)
+	defer activeConnections.Add(-1)
+	ctx, cancelOnStop := context.WithCancel(ctx)
+	defer cancelOnStop()
+	go func() {
+		select {
+		case <-stopRequested:
+			cancelOnStop()
+		case <-ctx.Done():
+		}
+	}()
+	runCtx, stopSignals := signal.NotifyContext(ctx, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 	defer stopSignals()
 	if d := config.Get().Session.MaxSessionDuration; d > 0 {
 		var cancel context.CancelFunc
@@ -179,6 +197,7 @@ func SshConnection(db *gorm.DB, user models.User, access models.AccessRight) err
 		return fmt.Errorf("error getting user home directory: %w", err)
 	}
 	tmpFilePath := filepath.Join(homeDir, ".tmp", fmt.Sprintf("sshkey-%s.pem", uuid.New().String()))
+	sweepStaleKeyFiles(filepath.Join(homeDir, ".tmp"), time.Now().Add(-staleKeyFileAge))
 
 	if err = os.MkdirAll(filepath.Dir(tmpFilePath), 0700); err != nil {
 		return fmt.Errorf("error creating ~/.tmp directory: %w", err)

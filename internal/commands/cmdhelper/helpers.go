@@ -2,11 +2,13 @@ package cmdhelper
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"goBastion/internal/models"
+	"goBastion/internal/utils"
 	"goBastion/internal/utils/console"
 
 	"github.com/google/uuid"
@@ -77,4 +79,63 @@ func ParseUUID(id, title string) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 	return parsed, nil
+}
+
+// ShortIDLen is the number of characters shown for identifiers in listings.
+const ShortIDLen = utils.ShortIDLen
+
+// Errors returned by ResolveID. Use IDMessage to present them.
+var (
+	ErrIDFormat    = errors.New("invalid ID format")
+	ErrIDNotFound  = errors.New("no entry matches this ID")
+	ErrIDAmbiguous = errors.New("ID is ambiguous; give more characters")
+	ErrIDLookup    = errors.New("ID lookup failed")
+)
+
+// IDMessage returns the user-facing text for a ResolveID error. Database
+// errors are not shown: the caller logs or returns the wrapped error.
+func IDMessage(err error) string {
+	switch {
+	case errors.Is(err, ErrIDFormat):
+		return "Invalid ID: give the full ID or at least its first 8 characters."
+	case errors.Is(err, ErrIDNotFound):
+		return "No entry matches this ID."
+	case errors.Is(err, ErrIDAmbiguous):
+		return "Several entries start with this ID; give more characters."
+	default:
+		return "The ID could not be looked up. Try again later."
+	}
+}
+
+// ResolveID accepts a full UUID or a prefix of at least ShortIDLen hex
+// characters. scope selects the candidate rows (model and ownership filters)
+// and is only queried for a prefix. Matching happens in Go so it behaves the
+// same on SQLite, MySQL and PostgreSQL.
+func ResolveID(scope *gorm.DB, input string) (uuid.UUID, error) {
+	input = strings.ToLower(strings.TrimSpace(input))
+	if parsed, err := uuid.Parse(input); err == nil {
+		return parsed, nil
+	}
+	if len(input) < ShortIDLen || len(input) >= 36 || strings.Trim(input, "0123456789abcdef-") != "" {
+		return uuid.Nil, ErrIDFormat
+	}
+	var ids []uuid.UUID
+	if err := scope.Pluck("id", &ids).Error; err != nil {
+		return uuid.Nil, fmt.Errorf("%w: %w", ErrIDLookup, err)
+	}
+	var match uuid.UUID
+	found := 0
+	for _, id := range ids {
+		if strings.HasPrefix(id.String(), input) {
+			match = id
+			found++
+		}
+	}
+	switch found {
+	case 0:
+		return uuid.Nil, ErrIDNotFound
+	case 1:
+		return match, nil
+	}
+	return uuid.Nil, ErrIDAmbiguous
 }

@@ -11,7 +11,6 @@ import (
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -25,7 +24,7 @@ func DelAlias(db *gorm.DB, user *models.User, args []string) error {
 			Title:     "Delete Personal Alias",
 			BlockType: "error",
 			Sections: []console.SectionContent{
-				{SubTitle: "Usage Error", Body: []string{"Error parsing flags. Usage: selfDelAlias --id <alias_id>"}},
+				{SubTitle: "Usage Error", Body: []string{"Error parsing flags. Usage: selfDelAlias --id <ID or 8+ char prefix>"}},
 			},
 		})
 		return err
@@ -35,18 +34,18 @@ func DelAlias(db *gorm.DB, user *models.User, args []string) error {
 			Title:     "Delete Personal Alias",
 			BlockType: "error",
 			Sections: []console.SectionContent{
-				{SubTitle: "Usage", Body: []string{"selfDelAlias --id <alias_id>"}},
+				{SubTitle: "Usage", Body: []string{"selfDelAlias --id <ID or 8+ char prefix>"}},
 			},
 		})
 		return fmt.Errorf("missing required arguments")
 	}
-	parsedID, err := uuid.Parse(hostID)
+	parsedID, err := cmdhelper.ResolveID(db.Model(&models.Aliases{}).Where("user_id = ?", user.ID), hostID)
 	if err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Personal Alias",
 			BlockType: "error",
 			Sections: []console.SectionContent{
-				{SubTitle: "Error", Body: []string{"Invalid alias ID format."}},
+				{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(err)}},
 			},
 		})
 		return fmt.Errorf("invalid alias ID format: %w", err)

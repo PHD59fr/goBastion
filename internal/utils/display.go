@@ -208,7 +208,7 @@ func RenderDBAccessTable(rows []DBAccessRow) []string {
 			database = "*"
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			row.ID.String(),
+			ShortID(row.ID.String()),
 			row.Username,
 			row.Host,
 			row.Port,
@@ -252,7 +252,7 @@ func RenderAccessTable(rows []AccessRow) []string {
 			proto = "ssh"
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			row.ID.String(),
+			ShortID(row.ID.String()),
 			row.Username,
 			row.Server,
 			row.Port,
@@ -281,7 +281,7 @@ func RenderEgressKeysTable(keys []models.SelfEgressKey) []KeySection {
 	sections := make([]KeySection, len(keys))
 	for i, key := range keys {
 		sections[i] = KeySection{
-			SubTitle: fmt.Sprintf("Key ID: %s", key.ID.String()),
+			SubTitle: fmt.Sprintf("Key ID: %s", ShortID(key.ID.String())),
 			Body: []string{
 				fmt.Sprintf("Type: %s", key.Type),
 				fmt.Sprintf("Fingerprint: %s", key.Fingerprint),
@@ -311,7 +311,7 @@ func RenderIngressKeysTable(keys []models.IngressKey) []KeySection {
 			pivLabel = " 🔐 PIV-attested"
 		}
 		sections[i] = KeySection{
-			SubTitle: fmt.Sprintf("Key ID: %s", key.ID.String()),
+			SubTitle: fmt.Sprintf("Key ID: %s", ShortID(key.ID.String())),
 			Body: []string{
 				fmt.Sprintf("Type: %s%s", key.Type, pivLabel),
 				fmt.Sprintf("Fingerprint: %s", key.Fingerprint),
@@ -343,4 +343,16 @@ func RoleColor(ug models.UserGroup) string {
 	default:
 		return ug.Role
 	}
+}
+
+// ShortIDLen is the number of characters shown for identifiers in listings.
+const ShortIDLen = 8
+
+// ShortID returns the display form of an identifier. Commands that take an ID
+// accept this form (or the full UUID).
+func ShortID(id string) string {
+	if len(id) > ShortIDLen {
+		return id[:ShortIDLen]
+	}
+	return id
 }

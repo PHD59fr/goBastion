@@ -11,6 +11,7 @@ import (
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/sessionlive"
+	"goBastion/internal/utils/system"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,6 +44,10 @@ func registerActiveSession(db *gorm.DB, currentUser *models.User, sessionID, kin
 		PID:             os.Getpid(),
 		ProcessIdentity: identity,
 		Kind:            kind,
+		SourceIP:        truncate(system.ClientIPFromEnv(), 64),
+	}
+	if at, ok := terminalInputTime(); ok {
+		record.LastActivityAt = &at
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), activeSessionAdmissionTimeout)
@@ -156,3 +161,10 @@ var (
 	processIdentity            = sessionlive.ProcessIdentity
 	processStartCounter        = sessionlive.StartCounter
 )
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}

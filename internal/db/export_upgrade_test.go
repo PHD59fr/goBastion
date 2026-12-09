@@ -97,16 +97,25 @@ func TestExportUpgradeSessionColumns(t *testing.T) {
 	if err := source.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := source.Exec("ALTER TABLE active_sessions DROP COLUMN kill_requested_by").Error; err != nil {
-		t.Fatal(err)
+	for _, column := range []string{"kill_requested_by", "target", "source_ip", "last_activity_at"} {
+		if err := source.Exec("ALTER TABLE active_sessions DROP COLUMN " + column).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	var backup bytes.Buffer
 	if err := Export(source, &backup, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, table := range decodeLifecycleExport(t, backup.Bytes()).Tables {
-		if table.Name == "active_sessions" && (len(table.Rows) != 1 || table.Rows[0]["kill_requested_by"].Value != "") {
+		if table.Name != "active_sessions" {
+			continue
+		}
+		if len(table.Rows) != 1 {
 			t.Fatalf("previous schema exported as %v", table.Rows)
+		}
+		row := table.Rows[0]
+		if row["kill_requested_by"].Value != "" || row["target"].Value != "" || row["source_ip"].Value != "" || row["last_activity_at"].Type != "null" {
+			t.Fatalf("previous schema exported as %v", row)
 		}
 	}
 }
@@ -174,8 +183,10 @@ func TestBackendExportUpgradeRevocationEpoch(t *testing.T) {
 			if err := source.Exec("ALTER TABLE users DROP COLUMN revocation_epoch").Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := source.Exec("ALTER TABLE active_sessions DROP COLUMN kill_requested_by").Error; err != nil {
-				t.Fatal(err)
+			for _, column := range []string{"kill_requested_by", "target", "source_ip", "last_activity_at"} {
+				if err := source.Exec("ALTER TABLE active_sessions DROP COLUMN " + column).Error; err != nil {
+					t.Fatal(err)
+				}
 			}
 			// Model an offline binary starting on the old schema. Retire the
 			// connections whose PostgreSQL prepared SELECT * saw the new schema

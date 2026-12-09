@@ -2,6 +2,7 @@ package tcpProxy
 
 import (
 	"bytes"
+	"context"
 	"goBastion/internal/config"
 	"io"
 	"net"
@@ -178,5 +179,39 @@ func TestProxyTimeoutClosesBlockedOutput(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("blocked client output survived deadline")
+	}
+}
+
+func TestProxyStreamContextStopsOnCancel(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, err := listener.Accept()
+		if err == nil {
+			accepted <- c
+		}
+	}()
+	conn, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := <-accepted
+	defer func() { _ = remote.Close() }()
+	input, writer := io.Pipe()
+	defer func() { _ = writer.Close() }()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- proxyStreamContext(ctx, conn.(*net.TCPConn), input, io.Discard) }()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		_ = err // the outcome of a cancelled proxy is not asserted
+	case <-time.After(5 * time.Second):
+		t.Fatal("proxy kept running after cancellation")
 	}
 }

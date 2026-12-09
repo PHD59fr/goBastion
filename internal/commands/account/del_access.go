@@ -10,7 +10,6 @@ import (
 	"goBastion/internal/models"
 	"goBastion/internal/utils/console"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -27,7 +26,7 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Personal Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage Error", Body: []string{"Usage: accountDelAccess --id <access_id>"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage Error", Body: []string{"Usage: accountDelAccess --id <ID or 8+ char prefix>"}}},
 		})
 		return err
 	}
@@ -36,7 +35,7 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Personal Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: accountDelAccess --id <access_id>"}}},
+			Sections:  []console.SectionContent{{SubTitle: "Usage", Body: []string{"Usage: accountDelAccess --id <ID or 8+ char prefix>"}}},
 		})
 		return fmt.Errorf("access ID is required")
 	}
@@ -51,11 +50,16 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 	}
 
 	// Validate access ID format
-	if _, err := uuid.Parse(accessID); err != nil {
+	scope := db.Model(&models.SelfAccess{})
+	if !currentUser.IsAdmin() {
+		scope = scope.Where("user_id = ?", currentUser.ID)
+	}
+	resolvedAccess, err := cmdhelper.ResolveID(scope, accessID)
+	if err != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Personal Access",
 			BlockType: "error",
-			Sections:  []console.SectionContent{{SubTitle: "Invalid ID", Body: []string{"Invalid access ID format."}}},
+			Sections:  []console.SectionContent{{SubTitle: "ID", Body: []string{cmdhelper.IDMessage(err)}}},
 		})
 		return fmt.Errorf("invalid access ID: %w", err)
 	}
@@ -63,7 +67,7 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 	// For non-admin users, verify the access belongs to them before deleting.
 	if !currentUser.IsAdmin() {
 		var access models.SelfAccess
-		if err := db.Where("id = ? AND user_id = ?", accessID, currentUser.ID).First(&access).Error; err != nil {
+		if err := db.Where("id = ? AND user_id = ?", resolvedAccess, currentUser.ID).First(&access).Error; err != nil {
 			console.DisplayBlock(console.ContentBlock{
 				Title:     "Delete Personal Access",
 				BlockType: "error",
@@ -73,7 +77,7 @@ func DelAccess(db *gorm.DB, currentUser *models.User, args []string) error {
 		}
 	}
 
-	result := db.Where("id = ?", accessID).Delete(&models.SelfAccess{})
+	result := db.Where("id = ?", resolvedAccess).Delete(&models.SelfAccess{})
 	if result.Error != nil {
 		console.DisplayBlock(console.ContentBlock{
 			Title:     "Delete Personal Access",

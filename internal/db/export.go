@@ -540,6 +540,9 @@ var addedColumnDefaults = map[string]string{
 	"users.revocation_epoch":            "0",
 	"active_sessions.process_identity":  "''",
 	"active_sessions.kill_requested_by": "''",
+	"active_sessions.target":            "''",
+	"active_sessions.source_ip":         "''",
+	"active_sessions.last_activity_at":  "NULL",
 }
 
 func tableColumns(db *gorm.DB, table string) (map[string]bool, error) {

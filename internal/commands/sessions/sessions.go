@@ -15,6 +15,7 @@ import (
 	"goBastion/internal/config"
 	"goBastion/internal/models"
 	"goBastion/internal/sessionlive"
+	"goBastion/internal/utils"
 	"goBastion/internal/utils/console"
 	"goBastion/internal/utils/validation"
 
@@ -43,6 +44,40 @@ func dropStale(db *gorm.DB) error {
 
 func silent(s models.ActiveSession) bool {
 	return s.InstanceID != config.InstanceID() && time.Since(s.UpdatedAt) > silentAfter
+}
+
+func dash(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return v
+}
+
+// idle reports time since the last terminal input. Sessions without a
+// terminal (TCP proxy, SFTP, SCP, commands without -t) and rows from older
+// binaries show "-". Granularity is the heartbeat interval.
+func idle(s models.ActiveSession, now time.Time) string {
+	if s.LastActivityAt == nil {
+		return "-"
+	}
+	d := now.Sub(*s.LastActivityAt)
+	if d < 0 {
+		d = 0
+	}
+	return duration(d)
+}
+
+func duration(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd%02dh", int(d.Hours())/24, int(d.Hours())%24)
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	return fmt.Sprintf("%ds", int(d.Seconds()))
 }
 
 // List displays the registered sessions of every instance sharing the database.
@@ -78,9 +113,12 @@ func List(db *gorm.DB, u *models.User, args []string) error {
 		show(title, "info", "Sessions", "No active session.")
 		return nil
 	}
-	body := []string{fmt.Sprintf("%-36s  %-16s  %-18s  %-16s  %s", "ID", "USER", "KIND", "INSTANCE", "STARTED (UTC)")}
+	const row = "%-8s  %-14s  %-17s  %-24s  %-15s  %-8s  %-8s  %-14s  %s"
+	body := []string{fmt.Sprintf(row, "ID", "USER", "KIND", "TARGET", "FROM", "IDLE", "AGE", "INSTANCE", "STARTED (UTC)")}
+	now := time.Now()
 	for _, s := range active {
-		line := fmt.Sprintf("%-36s  %-16s  %-18s  %-16s  %s", s.SessionID, s.Username, s.Kind, s.InstanceID, s.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
+		line := fmt.Sprintf(row, utils.ShortID(s.SessionID), s.Username, s.Kind, dash(s.Target), dash(s.SourceIP), idle(s, now),
+			duration(now.Sub(s.CreatedAt)), s.InstanceID, s.CreatedAt.UTC().Format("2006-01-02 15:04:05"))
 		if s.KillRequestedBy != "" {
 			line += "  (stop requested by " + s.KillRequestedBy + ")"
 		}

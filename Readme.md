@@ -265,7 +265,7 @@ groupAddGuestAccess --group infra --account bob --host web01 --user root --port 
 groupListGuestAccesses --group infra --account bob
 
 # 5. Remove bob's access to db01
-groupDelGuestAccess --group infra --account bob --id <grant_id>
+groupDelGuestAccess --group infra --account bob --id <grant ID or 8+ char prefix>
 ```
 
 > **Key difference from members:** Members can connect to ALL servers in the group. Guests can only connect to servers explicitly listed in their grants.
@@ -880,6 +880,15 @@ Behavior:
 
 ---
 
+### 🆔 **Identifiers in listings**
+
+Listings show the first 8 characters of entry IDs (accesses, aliases, guest
+grants, keys, groups, trust anchors, sessions). Commands that take `--id`
+accept the full ID or any prefix of at least 8 characters. The prefix is
+matched only among the entries the command may act on (your own entries, or
+those of the named group and account); a prefix shared by several of them is
+refused, and a longer one must be given.
+
 ### 🧯 **Running Sessions (admin)**
 
 | Command | Description |
@@ -890,6 +899,16 @@ Behavior:
 Stopping a session does not block the account: use `accountExpire` for that.
 Listing forgets dead sessions of the local instance. A session of another instance
 without a recent heartbeat is flagged: that instance may be down.
+
+`adminListSessions` shows, for each session, the first 8 characters of its ID,
+the account, the kind, `TARGET`, `FROM` (SSH client address), `IDLE`, `AGE`, the
+instance and the start time. `TARGET` is the admitted destination (`host:port`
+after alias resolution) of SSH, SFTP, `-W` and database sessions; it is filled
+once access has been granted and is display-only. `IDLE` is the time since the
+last input read from the session terminal, refreshed with the 30-second
+heartbeat; it shows `-` for sessions without a terminal on stdin (`-W`, SFTP,
+SCP/rsync, commands run without `-t`) and for rows written by older binaries.
+Output alone (for example `tail -f`) does not count as activity.
 
 ---
 
@@ -1367,6 +1386,7 @@ In practice:
 - `max_concurrent_sessions` limits concurrent authenticated sessions on that instance
 - `idle_timeout` and `max_session_duration` accept `0` to disable the limit, or a duration of at least `30s`
 - running sessions (shell, SSH and database) recheck authorization every second. An account change or `adminKillSession` closes them at once; if the bastion database does not answer, they close after five seconds without a successful check. The user is told why, and the same reason is logged (`session_revoked`, or `db_session_end`)
+- outgoing SSH, SCP/rsync, SFTP (`sftp-session`) and TCP proxy (`-W`) sessions also recheck their access entry every 3 seconds. The session closes at the next check once no entry still authorizes it: entry deleted or expired, source address outside the entry's `--from` CIDRs, group membership or guest grant removed, group deleted. Any entry that matches the target, account, protocol, source address and guest rules keeps the session open, including one other than the entry used at admission. Three consecutive failed checks (about 9 seconds) also close it. The SSH client or proxy is stopped so the temporary key file is removed and the recording finalized; the process is terminated if it has not ended 5 seconds later. `--via` jump hops are not rechecked. Database sessions use their own per-second target check in the root supervisor
 - when the client of an interactive shell disconnects, the shell logs `session_end` with `reason=hangup` and releases its session; a command still running gets up to one minute to finish
 - on MySQL and PostgreSQL, a session registration rolled back by a concurrent login is retried before the login is refused
 - `splash.enabled` is the master switch for the ASCII login logo. `splash.ssh_enabled`, `splash.db_enabled` and `splash.interactive_enabled` independently control SSH connections, DB connections and the interactive OSH shell/one-shot OSH commands. All default to `true`, including when loading older saved configurations; the master switch takes precedence. These settings live in `Access & Login` and do not change the welcome message, last-login information, connection details or SSH server banner.

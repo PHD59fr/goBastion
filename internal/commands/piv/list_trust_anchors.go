@@ -3,6 +3,7 @@ package piv
 import (
 	"bytes"
 	"fmt"
+	"goBastion/internal/utils"
 	"strings"
 	"text/tabwriter"
 
@@ -38,7 +39,7 @@ func ListTrustAnchors(db *gorm.DB, currentUser *models.User, args []string) erro
 	_, _ = fmt.Fprintln(w, "ID\tName\tAdded By\tCreated At")
 	for _, a := range anchors {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n",
-			a.ID.String(), a.Name, a.AddedBy.Username, a.CreatedAt.Format("2006-01-02 15:04:05"))
+			utils.ShortID(a.ID.String()), a.Name, a.AddedBy.Username, a.CreatedAt.Format("2006-01-02 15:04:05"))
 	}
 	_ = w.Flush()
 

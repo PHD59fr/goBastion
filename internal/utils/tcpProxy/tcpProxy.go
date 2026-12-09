@@ -1,6 +1,7 @@
 package tcpProxy
 
 import (
+	"context"
 	"fmt"
 	"goBastion/internal/config"
 	"io"
@@ -19,12 +20,30 @@ import (
 //	Host target
 //	  ProxyCommand ssh -p 2222 -- %r@bastion "-W [%h]:%p"
 func Proxy(host, port string) error {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(validation.UnbracketHost(host), port), time.Duration(config.Get().Proxy.TCPConnectTimeout))
+	return ProxyContext(context.Background(), host, port)
+}
+
+// ProxyContext is Proxy stopped when ctx is cancelled: the target connection
+// and the local streams are closed.
+func ProxyContext(ctx context.Context, host, port string) error {
+	dialer := net.Dialer{Timeout: time.Duration(config.Get().Proxy.TCPConnectTimeout)}
+	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(validation.UnbracketHost(host), port))
 	if err != nil {
 		return fmt.Errorf("cannot connect to %s:%s: %w", host, port, err)
 	}
-	tc := conn.(*net.TCPConn)
-	return proxyStream(tc, os.Stdin, os.Stdout)
+	return proxyStreamContext(ctx, conn.(*net.TCPConn), os.Stdin, os.Stdout)
+}
+
+func proxyStreamContext(ctx context.Context, tc *net.TCPConn, input io.ReadCloser, output io.Writer) error {
+	stop := context.AfterFunc(ctx, func() {
+		_ = tc.Close()
+		_ = input.Close()
+		if closer, ok := output.(io.Closer); ok {
+			_ = closer.Close()
+		}
+	})
+	defer stop()
+	return proxyStream(tc, input, output)
 }
 
 func proxyStream(tc *net.TCPConn, input io.ReadCloser, output io.Writer) error {

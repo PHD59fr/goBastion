@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS active_sessions (
     process_identity varchar(80) NOT NULL DEFAULT '',
     kind        text NOT NULL,
     kill_requested_by varchar(64) NOT NULL DEFAULT '',
+    target      varchar(255) NOT NULL DEFAULT '',
+    source_ip   varchar(64) NOT NULL DEFAULT '',
+    last_activity_at timestamptz,
     created_at  timestamptz,
     updated_at  timestamptz
 );
