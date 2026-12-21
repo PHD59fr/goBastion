@@ -29,23 +29,29 @@ import (
 // Any bytes written by goBastion before this point (welcome banner, logo) are
 // skipped by the SSH client per RFC 4253 §4.2: clients MUST discard lines that
 // do not begin with "SSH-" before the version exchange.
-type stdinoutConn struct{ watch *sessionlimit.Watch }
+//
+// The files are captured once: the SSH transport goroutines can still close the
+// connection after Proxy has returned, so they must not reread the os globals.
+type stdinoutConn struct {
+	in, out *os.File
+	watch   *sessionlimit.Watch
+}
 
 func (c *stdinoutConn) Read(p []byte) (n int, err error) {
-	n, err = os.Stdin.Read(p)
+	n, err = c.in.Read(p)
 	if n > 0 && c.watch != nil {
 		c.watch.Touch()
 	}
 	return
 }
 func (c *stdinoutConn) Write(p []byte) (n int, err error) {
-	n, err = os.Stdout.Write(p)
+	n, err = c.out.Write(p)
 	if n > 0 && c.watch != nil {
 		c.watch.Touch()
 	}
 	return
 }
-func (c *stdinoutConn) Close() error                       { _ = os.Stdin.Close(); return os.Stdout.Close() }
+func (c *stdinoutConn) Close() error                       { _ = c.in.Close(); return c.out.Close() }
 func (c *stdinoutConn) LocalAddr() net.Addr                { return &net.UnixAddr{Name: "stdin", Net: "unix"} }
 func (c *stdinoutConn) RemoteAddr() net.Addr               { return &net.UnixAddr{Name: "stdout", Net: "unix"} }
 func (c *stdinoutConn) SetDeadline(_ time.Time) error      { return nil }
@@ -89,7 +95,8 @@ func ProxyContext(ctx context.Context, db *gorm.DB, access models.AccessRight) e
 		}
 	})
 	defer stopOnCancel()
-	watch := sessionlimit.Start(func() { _ = rawConn.Close(); _ = os.Stdin.Close(); _ = os.Stdout.Close() })
+	in, out := os.Stdin, os.Stdout
+	watch := sessionlimit.Start(func() { _ = rawConn.Close(); _ = in.Close(); _ = out.Close() })
 	defer watch.Stop()
 	netConn = &sessionlimit.Conn{Conn: netConn, Watch: watch}
 	if timeout := time.Duration(config.Get().Proxy.SFTPSSHTimeout); timeout > 0 {
@@ -152,7 +159,7 @@ func ProxyContext(ctx context.Context, db *gorm.DB, access models.AccessRight) e
 	}
 	serverConfig.AddHostKey(hostSigner)
 
-	serverConn, newChans, globalReqs, err := serverHandshake(&stdinoutConn{watch: watch}, serverConfig, time.Duration(config.Get().Proxy.SFTPSSHTimeout))
+	serverConn, newChans, globalReqs, err := serverHandshake(&stdinoutConn{in: in, out: out, watch: watch}, serverConfig, time.Duration(config.Get().Proxy.SFTPSSHTimeout))
 	if err != nil {
 		return fmt.Errorf("ssh server handshake: %w", err)
 	}
